@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Informes de ventas</title>
+  <link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+  <header class="barra">
+    <h1>Informes de ventas</h1>
+    <span id="estado-datos" class="tenue"></span>
+  </header>
+
+  <form id="filtros" class="filtros">
+    <div class="atajos">
+      <button type="button" data-atajo="ultimo">Último día</button>
+      <button type="button" data-atajo="7">Últimos 7 días</button>
+      <button type="button" data-atajo="mes">Mes</button>
+      <button type="button" data-atajo="todo">Todo</button>
+    </div>
+    <label>Desde <input type="date" name="desde"></label>
+    <label>Hasta <input type="date" name="hasta"></label>
+    <label>Hora desde <input type="time" name="horaDesde" value="00:00"></label>
+    <label>Hora hasta <input type="time" name="horaHasta" value="23:59"></label>
+    <label>Bodega / punto <select name="bodega"><option value="">Todas</option></select></label>
+    <label>Vendedor <select name="vendedor"><option value="">Todos</option></select></label>
+    <label>Grupo de pago <select name="grupo"><option value="">Todos</option></select></label>
+    <label>Forma de pago <select name="fpago"><option value="">Todas</option></select></label>
+    <label>Línea <select name="linea"><option value="">Todas</option></select></label>
+    <button type="submit" class="principal">Consultar</button>
+  </form>
+
+  <div id="aviso" class="aviso" hidden></div>
+
+  <main id="contenido">
+    <section class="tarjetas" id="tarjetas"></section>
+
+    <section class="panel ancho">
+      <div class="panel-cabeza"><h2>Ventas por hora</h2></div>
+      <div id="grafico-hora" class="grafico"></div>
+    </section>
+
+    <section class="panel ancho">
+      <div class="panel-cabeza"><h2>Ventas por día</h2></div>
+      <div id="grafico-dia" class="grafico"></div>
+    </section>
+
+    <div class="rejilla">
+      <section class="panel" data-tabla="porGrupoPago"></section>
+      <section class="panel" data-tabla="porFormaPago"></section>
+      <section class="panel" data-tabla="porBodega"></section>
+      <section class="panel" data-tabla="porVendedor"></section>
+      <section class="panel" data-tabla="porLinea"></section>
+      <section class="panel" data-tabla="articulos"></section>
+      <section class="panel" data-tabla="clientes"></section>
+    </div>
+
+    <section class="panel ancho">
+      <div class="panel-cabeza">
+        <h2>Facturas <span id="conteo-facturas" class="tenue"></span></h2>
+        <a id="exportar-facturas" class="boton" href="#">Exportar a Excel</a>
+      </div>
+      <div class="tabla-contenedor"><table id="tabla-facturas"></table></div>
+    </section>
+
+    <details class="panel ancho">
+      <summary>Archivos leídos</summary>
+      <div class="tabla-contenedor"><table id="tabla-archivos"></table></div>
+    </details>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

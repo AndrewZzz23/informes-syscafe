@@ -1,0 +1,6 @@
+node_modules/
+datos/
+datos-demo/
+config.json
+*.csv
+!test/**/*.csv

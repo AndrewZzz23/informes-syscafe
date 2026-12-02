@@ -1,0 +1,13 @@
+{
+  "name": "informes-syscafe",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Informes de ventas e ingresos a partir de los CSV que exporta Syscafé",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node servidor.mjs",
+    "demo": "node herramientas/generar-demo.mjs datos-demo 30 3000 && node servidor.mjs --carpeta datos-demo",
+    "test": "node --test \"test/*.test.mjs\""
+  }
+}
