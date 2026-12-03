@@ -9,7 +9,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { Almacen } from "./lib/datos.mjs";
-import { Receptor } from "./lib/receptor.mjs";
+import { Receptor, parsearJsonGestion4 } from "./lib/receptor.mjs";
 import { calcularInforme, listarFacturas, estado } from "./lib/informe.mjs";
 
 const raiz = path.dirname(fileURLToPath(import.meta.url));
@@ -64,6 +64,7 @@ function aCsvExcel(columnas, filas) {
 // Siempre responde 200 a lo que entiende: otro código hace que Gestion4 aborte la rutina.
 const MAX_CUERPO = 50 * 1024 * 1024;
 let cabecerasRegistradas = false;
+let avisoReparado = false;
 
 function tokenDe(req) {
   const auth = String(req.headers.authorization ?? "").trim();
@@ -99,8 +100,12 @@ async function recibir(req, res, url) {
   }
   let lote;
   try {
-    const cuerpo = (await leerCuerpo(req)).toString("utf8").replace(/^\uFEFF/, "");
-    lote = JSON.parse(cuerpo);
+    const { datos, reparado } = parsearJsonGestion4((await leerCuerpo(req)).toString("utf8"));
+    lote = datos;
+    if (reparado && !avisoReparado) {
+      console.warn("AVISO: Gestion4 está mandando JSON inválido (comentarios && o llaves dobles en \"ingreso\"). Se repara al recibir, pero conviene corregir el PRG.");
+      avisoReparado = true;
+    }
   } catch (e) {
     console.warn(`JSON inválido en ${url.pathname}: ${e.message}`);
     return enviarJson(res, { error: `JSON inválido: ${e.message}` }, 400);

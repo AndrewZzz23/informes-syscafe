@@ -63,6 +63,21 @@ Genera 30 días de ventas ficticias en `datos-demo/` y abre el servidor en http:
 - Los nombres de bodega y la línea de cada artículo se toman de los CSV si los hay; si no, se
   muestra el código de bodega y el grupo que llegó por `SendArticulos`.
 
+### Problemas conocidos del PRG de Gestion4 (diciembre 2026)
+
+Visto con envíos reales. El programa los tolera, pero conviene corregirlos en el PRG:
+
+- **JSON inválido por comentarios:** los `&& 2026-12-03:AZ:...` quedaron dentro de la plantilla
+  `TEXT ... ENDTEXT` y salen en el JSON. Van fuera de la plantilla.
+- **JSON inválido en `ingreso`:** sale `"ingreso": { { ... }}` (llaves dobles). Sobra el par de
+  llaves de la plantilla alrededor del objeto.
+- **`fechaven`** llega como `MM-DD-AAAA` (`07-13-2026`), no `MM/DD/YY` como dice la
+  documentación. El programa no la usa.
+- **`hora` sale de `document.fechar`** (fecha de registro). En pocos documentos ese día no es el
+  de `fecha` (se registraron otro día), y la hora es la del registro.
+- El `vrtotal` de la factura ya descuenta el descuento global (`ingreso.desctos`), que los ítems
+  no traen: el programa lo reparte en proporción entre los ítems.
+
 ## Usarlo con el CSV de Syscafé
 
 1. **Configura el export** para que deje los archivos en una carpeta local:

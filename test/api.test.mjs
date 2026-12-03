@@ -70,3 +70,28 @@ test("se reemplaza por tipo + numero, persiste en disco y gana sobre el CSV", as
   assert.equal(otro.docs.size, 1);
   assert.ok(fs.existsSync(path.join(dir, "api", "documentos-2026-09-08.json")));
 });
+
+test("repara el JSON tal como lo manda Gestion4 (comentarios && y llaves dobles en ingreso)", async () => {
+  const { parsearJsonGestion4 } = await import("../lib/receptor.mjs");
+  const crudo = '[\t{\r\n\t\t"clasedoc":"FV",\t\t&&2026-12-03:AZ:FIX comentario con "comillas" y {llaves}\r\n' +
+    '\t\t"detalle":"PAN && QUESO",\r\n\t\t"hora":"10:09",\t&&2026-12-03:AZ:hora\r\n' +
+    '\t    "ingreso": {\t\t{\r\n\t\t\t"vrretef":0,\r\n\t\t\t"desctos":9305\r\n\t\t}},\r\n\t    "fpagos": [\t\t{\r\n\t\t\t"codigo":"006","valor":10\r\n\t\t}]\r\n\t}]';
+  const { datos, reparado } = parsearJsonGestion4(crudo);
+  assert.equal(reparado, true);
+  assert.equal(datos[0].detalle, "PAN && QUESO"); // dentro de texto no es comentario
+  assert.equal(datos[0].ingreso.desctos, 9305);
+  assert.equal(datos[0].fpagos[0].codigo, "006");
+  assert.deepEqual(parsearJsonGestion4('[{"a":1}]'), { datos: [{ a: 1 }], reparado: false });
+});
+
+test("el descuento global de la factura se reparte en los ítems", async () => {
+  const { receptor, almacen } = await preparar();
+  const d = doc("FV", "FEA", "764", "07:37", [{ codigo: "001", valor: 176795 }], [["A", 1, 100000], ["B", 1, 86100]]);
+  d.vrtotal = 176795;
+  await receptor.recibirDocumentos([d]);
+  await almacen.actualizar();
+  const res = calcularInforme(almacen, {});
+  assert.ok(Math.abs(res.resumen.totalFacturado - 176795) < 0.01);
+  assert.equal(res.resumen.efectivo, 176795);
+  assert.equal(res.porTipo[0].tipo, "FEA");
+});

@@ -18,6 +18,7 @@ const conDecimales = (v) => decimal.format(v);
 const TABLAS = {
   porGrupoPago: { titulo: "Ingresos por grupo de pago", columnas: [["grupo", "Grupo"], ["facturas", "Facturas", cantidad], ["total", "Total", moneda]] },
   porFormaPago: { titulo: "Por forma de pago (caja / medio)", columnas: [["codigo", "Código"], ["nombre", "Forma de pago"], ["grupo", "Grupo"], ["facturas", "Facturas", cantidad], ["total", "Total", moneda]] },
+  porTipo: { titulo: "Por tipo de documento", columnas: [["tipo", "Tipo"], ["facturas", "Facturas", cantidad], ["total", "Total", moneda]] },
   porBodega: { titulo: "Por bodega / punto de venta", columnas: [["codigo", "Código"], ["nombre", "Bodega"], ["facturas", "Facturas", cantidad], ["total", "Total", moneda]] },
   porVendedor: { titulo: "Por vendedor", columnas: [["nombre", "Vendedor"], ["facturas", "Facturas", cantidad], ["total", "Total", moneda]] },
   porLinea: { titulo: "Por línea de artículo", columnas: [["nombre", "Línea"], ["cantidad", "Cantidad", conDecimales], ["total", "Total", moneda]] },
