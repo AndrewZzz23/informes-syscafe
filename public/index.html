@@ -3,74 +3,123 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Informes de ventas</title>
+  <title>Ventas e ingresos</title>
   <link rel="stylesheet" href="estilos.css">
 </head>
 <body>
-  <header class="barra">
-    <h1>Informes de ventas</h1>
-    <span id="estado-datos" class="tenue"></span>
+  <header class="cabecera">
+    <h1>Ventas e ingresos</h1>
+    <p id="estado-datos" class="secundario"></p>
   </header>
 
-  <form id="filtros" class="filtros">
-    <div class="atajos">
-      <button type="button" data-atajo="ultimo">Último día</button>
-      <button type="button" data-atajo="7">Últimos 7 días</button>
-      <button type="button" data-atajo="mes">Mes</button>
-      <button type="button" data-atajo="todo">Todo</button>
+  <form id="filtros" class="filtros" autocomplete="off">
+    <div class="fila-filtros">
+      <div class="pastillas" role="group" aria-label="Periodo">
+        <button type="button" data-periodo="ultimo">Último día</button>
+        <button type="button" data-periodo="7">7 días</button>
+        <button type="button" data-periodo="30">30 días</button>
+        <button type="button" data-periodo="mes">Este mes</button>
+        <button type="button" data-periodo="todo">Todo</button>
+      </div>
+      <label class="campo">Desde <input type="date" name="desde"></label>
+      <label class="campo">Hasta <input type="date" name="hasta"></label>
     </div>
-    <label>Desde <input type="date" name="desde"></label>
-    <label>Hasta <input type="date" name="hasta"></label>
-    <label>Hora desde <input type="time" name="horaDesde" value="00:00"></label>
-    <label>Hora hasta <input type="time" name="horaHasta" value="23:59"></label>
-    <label>Bodega / punto <select name="bodega"><option value="">Todas</option></select></label>
-    <label>Vendedor <select name="vendedor"><option value="">Todos</option></select></label>
-    <label>Grupo de pago <select name="grupo"><option value="">Todos</option></select></label>
-    <label>Forma de pago <select name="fpago"><option value="">Todas</option></select></label>
-    <label>Línea <select name="linea"><option value="">Todas</option></select></label>
-    <button type="submit" class="principal">Consultar</button>
+    <div class="fila-filtros">
+      <div class="pastillas" role="group" aria-label="Horario">
+        <button type="button" data-horario="00:00-23:59">Todo el día</button>
+        <button type="button" data-horario="05:00-11:59">Mañana</button>
+        <button type="button" data-horario="12:00-17:59">Tarde</button>
+        <button type="button" data-horario="18:00-23:59">Noche</button>
+      </div>
+      <label class="campo">De <input type="time" name="horaDesde" value="00:00"></label>
+      <label class="campo">A <input type="time" name="horaHasta" value="23:59"></label>
+      <button type="button" id="mas-filtros" class="boton-texto" aria-expanded="false" aria-controls="filtros-extra">Más filtros</button>
+    </div>
+    <div id="filtros-extra" class="fila-filtros" hidden>
+      <label class="campo">Punto / bodega <select name="bodega"><option value="">Todos</option></select></label>
+      <label class="campo">Vendedor <select name="vendedor"><option value="">Todos</option></select></label>
+      <label class="campo">Cómo pagaron <select name="grupo"><option value="">Todo</option></select></label>
+      <label class="campo">Forma de pago <select name="fpago"><option value="">Todas</option></select></label>
+      <label class="campo">Línea <select name="linea"><option value="">Todas</option></select></label>
+      <button type="button" id="limpiar" class="boton-texto">Quitar filtros</button>
+    </div>
   </form>
 
-  <div id="aviso" class="aviso" hidden></div>
+  <div id="aviso" class="aviso" role="status" hidden></div>
 
   <main id="contenido">
-    <section class="tarjetas" id="tarjetas"></section>
+    <p id="rango-texto" class="rango-texto"></p>
 
-    <section class="panel ancho">
-      <div class="panel-cabeza"><h2>Ventas por hora</h2></div>
+    <section class="hero tarjeta">
+      <div class="hero-numero">
+        <p class="etiqueta">Total vendido</p>
+        <p id="hero-valor" class="hero-valor">—</p>
+        <p id="hero-delta" class="delta"></p>
+      </div>
+      <div class="hero-lado">
+        <p class="etiqueta">Lo más importante</p>
+        <ul id="claves" class="claves"></ul>
+      </div>
+    </section>
+
+    <section id="kpis" class="kpis" aria-label="Indicadores"></section>
+
+    <section class="tarjeta">
+      <div class="tarjeta-cabeza">
+        <h2>¿Cómo entró la plata?</h2>
+        <p class="secundario">Según la forma de pago de cada factura</p>
+      </div>
+      <div id="pagos"></div>
+    </section>
+
+    <section class="tarjeta">
+      <div class="tarjeta-cabeza">
+        <h2>¿A qué hora se vende más?</h2>
+        <p class="secundario">Total vendido por hora del día</p>
+      </div>
       <div id="grafico-hora" class="grafico"></div>
     </section>
 
-    <section class="panel ancho">
-      <div class="panel-cabeza"><h2>Ventas por día</h2></div>
-      <div id="grafico-dia" class="grafico"></div>
-    </section>
-
-    <div class="rejilla">
-      <section class="panel" data-tabla="porGrupoPago"></section>
-      <section class="panel" data-tabla="porFormaPago"></section>
-      <section class="panel" data-tabla="porTipo"></section>
-      <section class="panel" data-tabla="porBodega"></section>
-      <section class="panel" data-tabla="porVendedor"></section>
-      <section class="panel" data-tabla="porLinea"></section>
-      <section class="panel" data-tabla="articulos"></section>
-      <section class="panel" data-tabla="clientes"></section>
+    <div class="dos-columnas">
+      <section class="tarjeta">
+        <div class="tarjeta-cabeza">
+          <h2>Ventas por día</h2>
+          <p class="secundario">Total vendido cada día</p>
+        </div>
+        <div id="grafico-dia" class="grafico"></div>
+      </section>
+      <section class="tarjeta">
+        <div class="tarjeta-cabeza">
+          <h2>¿Qué día de la semana es mejor?</h2>
+          <p class="secundario">Promedio vendido por día de la semana</p>
+        </div>
+        <div id="grafico-semana" class="grafico"></div>
+      </section>
     </div>
 
-    <section class="panel ancho">
-      <div class="panel-cabeza">
-        <h2>Facturas <span id="conteo-facturas" class="tenue"></span></h2>
-        <a id="exportar-facturas" class="boton" href="#">Exportar a Excel</a>
-      </div>
-      <div class="tabla-contenedor"><table id="tabla-facturas"></table></div>
-    </section>
+    <div class="rankings">
+      <section class="tarjeta" data-ranking="porVendedor"></section>
+      <section class="tarjeta" data-ranking="articulos"></section>
+      <section class="tarjeta" data-ranking="clientes"></section>
+      <section class="tarjeta" data-ranking="porTipo"></section>
+      <section class="tarjeta" data-ranking="porBodega"></section>
+      <section class="tarjeta" data-ranking="porFormaPago"></section>
+      <section class="tarjeta" data-ranking="porLinea"></section>
+    </div>
 
-    <details class="panel ancho">
-      <summary>Archivos leídos</summary>
+    <details class="tarjeta plegable">
+      <summary><h2>Facturas <span id="conteo-facturas" class="secundario"></span></h2></summary>
+      <div class="tarjeta-acciones"><a id="exportar-facturas" class="boton" href="#">Exportar a Excel</a></div>
+      <div class="tabla-contenedor"><table id="tabla-facturas"></table></div>
+    </details>
+
+    <details class="tarjeta plegable">
+      <summary><h2>Archivos y datos recibidos</h2></summary>
       <div class="tabla-contenedor"><table id="tabla-archivos"></table></div>
     </details>
   </main>
 
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
   <script src="app.js"></script>
 </body>
 </html>

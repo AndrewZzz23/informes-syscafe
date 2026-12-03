@@ -1,37 +1,47 @@
 "use strict";
 
+// ---------- Utilidades ----------
 const $ = (s) => document.querySelector(s);
 const form = $("#filtros");
+const NS = "http://www.w3.org/2000/svg";
+
 const pesos = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
 const entero = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
 const decimal = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
-const compacto = new Intl.NumberFormat("es-CO", { notation: "compact", maximumFractionDigits: 1 });
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-
-let estado = null;
-let ultimoInforme = null;
-
-// ---------- Configuración de tablas ----------
+const compactoFmt = new Intl.NumberFormat("es-CO", { notation: "compact", maximumFractionDigits: 1 });
 const moneda = (v) => pesos.format(v);
-const cantidad = (v) => entero.format(v);
-const conDecimales = (v) => decimal.format(v);
-const TABLAS = {
-  porGrupoPago: { titulo: "Ingresos por grupo de pago", columnas: [["grupo", "Grupo"], ["facturas", "Facturas", cantidad], ["total", "Total", moneda]] },
-  porFormaPago: { titulo: "Por forma de pago (caja / medio)", columnas: [["codigo", "Código"], ["nombre", "Forma de pago"], ["grupo", "Grupo"], ["facturas", "Facturas", cantidad], ["total", "Total", moneda]] },
-  porTipo: { titulo: "Por tipo de documento", columnas: [["tipo", "Tipo"], ["facturas", "Facturas", cantidad], ["total", "Total", moneda]] },
-  porBodega: { titulo: "Por bodega / punto de venta", columnas: [["codigo", "Código"], ["nombre", "Bodega"], ["facturas", "Facturas", cantidad], ["total", "Total", moneda]] },
-  porVendedor: { titulo: "Por vendedor", columnas: [["nombre", "Vendedor"], ["facturas", "Facturas", cantidad], ["total", "Total", moneda]] },
-  porLinea: { titulo: "Por línea de artículo", columnas: [["nombre", "Línea"], ["cantidad", "Cantidad", conDecimales], ["total", "Total", moneda]] },
-  articulos: { titulo: "Artículos más vendidos", columnas: [["referencia", "Ref."], ["nombre", "Artículo"], ["cantidad", "Cantidad", conDecimales], ["total", "Total", moneda]] },
-  clientes: { titulo: "Clientes que más compran", columnas: [["nombre", "Cliente"], ["nit", "NIT/CC"], ["facturas", "Facturas", cantidad], ["total", "Total", moneda]] },
-};
+const compacto = (v) => (v < 0 ? "-$ " : "$ ") + compactoFmt.format(Math.abs(v));
+const porcentaje = (v) => `${new Intl.NumberFormat("es-CO", { maximumFractionDigits: v < 0.1 ? 1 : 0 }).format(v * 100)} %`;
+const fechaCorta = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("es-CO", { day: "numeric", month: "short" });
+const fechaLarga = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" });
+const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const fechaEje = (iso) => `${Number(iso.slice(8))} ${MESES[Number(iso.slice(5, 7)) - 1]}`;
+const DIAS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 
-// ---------- Utilidades ----------
-function parametros() {
-  const p = new URLSearchParams();
-  for (const [k, v] of new FormData(form)) if (v) p.set(k, v);
-  return p;
+// Crea elementos con texto seguro (los nombres vienen de los datos).
+function h(tag, attrs = {}, ...hijos) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "style") Object.assign(el.style, v);
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v);
+  }
+  for (const hijo of hijos.flat()) if (hijo !== null && hijo !== undefined && hijo !== false) el.append(hijo instanceof Node ? hijo : String(hijo));
+  return el;
 }
+function s(tag, attrs = {}) {
+  const el = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+}
+function sumarDias(fecha, dias) {
+  const d = new Date(fecha + "T00:00:00");
+  d.setDate(d.getDate() + dias);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+const diasEntre = (a, b) => Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 86400000);
 
 async function pedir(url) {
   const r = await fetch(url);
@@ -40,131 +50,343 @@ async function pedir(url) {
   return datos;
 }
 
-function sumarDias(fecha, dias) {
-  const d = new Date(fecha + "T00:00:00");
-  d.setDate(d.getDate() + dias);
-  return d.toISOString().slice(0, 10);
+function parametros(sobre = {}) {
+  const p = new URLSearchParams();
+  for (const [k, v] of new FormData(form)) if (v) p.set(k, v);
+  for (const [k, v] of Object.entries(sobre)) v ? p.set(k, v) : p.delete(k);
+  return p;
 }
 
-function llenarSelect(nombre, opciones) {
-  const sel = form.elements[nombre];
-  const actual = sel.value;
-  sel.length = 1;
-  for (const [valor, texto] of opciones) sel.add(new Option(texto, valor));
-  sel.value = actual;
-}
-
-// CSV para Excel en español (";" y coma decimal), generado en el navegador.
 function descargarCsv(nombreArchivo, columnas, filas) {
   const celda = (v) => {
     if (typeof v === "number") return String(Math.round(v * 100) / 100).replace(".", ",");
-    const s = String(v ?? "");
-    return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    const t = String(v ?? "");
+    return /[;"\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
   };
-  const lineas = [columnas.map((c) => celda(c[1])).join(";")];
-  for (const f of filas) lineas.push(columnas.map((c) => celda(f[c[0]])).join(";"));
-  const blob = new Blob(["﻿" + lineas.join("\r\n")], { type: "text/csv;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = nombreArchivo;
+  const lineas = [columnas.map((c) => celda(c[1])).join(";"), ...filas.map((f) => columnas.map((c) => celda(f[c[0]])).join(";"))];
+  const a = h("a", { href: URL.createObjectURL(new Blob(["﻿" + lineas.join("\r\n")], { type: "text/csv;charset=utf-8" })), download: nombreArchivo });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-function sufijoRango() {
-  const p = parametros();
-  return `${p.get("desde") || ""}_${p.get("hasta") || ""}`;
+// ---------- Tooltip ----------
+const tip = $("#tooltip");
+function mostrarTip(evento, valor, lineas) {
+  tip.replaceChildren(h("div", { class: "t-valor" }, valor), ...lineas.map((l) => h("div", { class: "t-linea" }, l)));
+  tip.hidden = false;
+  const r = evento.currentTarget?.getBoundingClientRect?.() ?? { left: evento.clientX, top: evento.clientY, width: 0 };
+  const x = evento.clientX ?? r.left + r.width / 2;
+  const y = evento.clientY ?? r.top;
+  const { width, height } = tip.getBoundingClientRect();
+  tip.style.left = `${Math.min(Math.max(8, x - width / 2), innerWidth - width - 8)}px`;
+  tip.style.top = `${y - height - 12 < 8 ? y + 16 : y - height - 12}px`;
+}
+const ocultarTip = () => { tip.hidden = true; };
+addEventListener("scroll", ocultarTip, { passive: true });
+
+// ---------- Estado ----------
+let estado = null;
+let datos = null; // { informe, previo, facturas, rangoPrevio }
+
+// ---------- Gráfico de columnas (SVG) ----------
+function ticksBonitos(max) {
+  const bruto = max / 4;
+  const pot = 10 ** Math.floor(Math.log10(bruto));
+  const paso = [1, 2, 2.5, 5, 10].map((m) => m * pot).find((p) => p >= bruto);
+  const ticks = [];
+  for (let t = 0; t < max + paso * 0.999; t += paso) ticks.push(t);
+  return ticks;
 }
 
-// ---------- Pintado ----------
-function pintarTarjetas(r) {
-  const tarjetas = [
-    ["Ingresos (efectivo + bancos)", moneda(r.ingresos), `Efectivo ${moneda(r.efectivo)} · Bancos ${moneda(r.bancos)}`, true],
-    ["Ventas a crédito", moneda(r.credito), r.anticipos ? `Anticipos ${moneda(r.anticipos)}` : "No es dinero recibido aún"],
-    ["Total facturado", moneda(r.totalFacturado), `Incluye impuestos ${moneda(r.impuestos)}`],
-    ["Venta neta", moneda(r.ventaNeta), "Sin impuestos, menos devoluciones"],
-    ["Facturas", entero.format(r.facturas), `Ticket promedio ${moneda(r.ticketPromedio)}`],
-    ["Devoluciones", moneda(r.devoluciones), `${entero.format(r.documentosDevolucion)} documentos`],
-  ];
-  if (r.sinClasificar) tarjetas.push(["Sin clasificar", moneda(r.sinClasificar), "Formas de pago que no están en formas-pago.csv"]);
-  $("#tarjetas").innerHTML = tarjetas
-    .map(([etiqueta, valor, detalle, destacada]) => `
-      <div class="tarjeta${destacada ? " destacada" : ""}">
-        <div class="etiqueta">${esc(etiqueta)}</div>
-        <div class="valor">${esc(valor)}</div>
-        <div class="detalle">${esc(detalle)}</div>
-      </div>`)
-    .join("");
-}
+function columnas(cont, puntos, { titulo, destacarMax = true, rotuloCada } = {}) {
+  cont.replaceChildren();
+  const max = Math.max(0, ...puntos.map((p) => p.valor));
+  if (!max) { cont.append(h("p", { class: "vacio" }, "Sin ventas en este rango.")); return; }
+  const ancho = Math.max(280, cont.clientWidth);
+  const alto = 220;
+  const m = { t: 24, r: 8, b: 26, l: 52 };
+  const ticks = ticksBonitos(max);
+  const tope = ticks.at(-1);
+  const altoUtil = alto - m.t - m.b;
+  const yDe = (v) => m.t + (1 - Math.max(0, v) / tope) * altoUtil;
+  const svg = s("svg", { viewBox: `0 0 ${ancho} ${alto}`, role: "img", "aria-label": titulo });
 
-function pintarGrafico(contenedor, puntos) {
-  if (!puntos.length || puntos.every((p) => !p.valor)) {
-    contenedor.innerHTML = `<div class="vacio">Sin ventas en el rango.</div>`;
-    return;
+  for (const t of ticks) {
+    const y = yDe(t);
+    svg.append(s("line", { x1: m.l, x2: ancho - m.r, y1: y, y2: y, class: t === 0 ? "linea-base" : "rejilla" }));
+    const txt = s("text", { x: m.l - 8, y: y + 4, "text-anchor": "end", class: "tick" });
+    txt.textContent = t === 0 ? "0" : compacto(t);
+    svg.append(txt);
   }
-  const max = Math.max(...puntos.map((p) => p.valor), 1);
-  contenedor.innerHTML = puntos
-    .map((p) => {
-      const alto = Math.max(0, (p.valor / max) * 100);
-      return `<div class="columna${p.valor ? "" : " vacia"}" title="${esc(p.titulo)}">
-        <div class="valor-barra" style="height:${alto}%"></div>
-        <span class="rotulo">${esc(p.rotulo)}</span>
-      </div>`;
-    })
-    .join("");
+
+  const banda = (ancho - m.l - m.r) / puntos.length;
+  const bw = Math.max(2, Math.min(24, banda * 0.72));
+  const cada = rotuloCada ?? Math.max(1, Math.ceil(puntos.length / Math.floor((ancho - m.l - m.r) / 52)));
+  const iMax = puntos.reduce((im, p, i) => (p.valor > puntos[im].valor ? i : im), 0);
+  const base = yDe(0);
+
+  puntos.forEach((p, i) => {
+    const x = m.l + i * banda + (banda - bw) / 2;
+    const y = yDe(p.valor);
+    const alt = base - y;
+    const r = Math.min(4, alt / 2, bw / 2);
+    // Esquinas redondeadas solo arriba; cuadrada sobre la línea base.
+    const camino = alt > 0
+      ? `M${x},${base} V${y + r} Q${x},${y} ${x + r},${y} H${x + bw - r} Q${x + bw},${y} ${x + bw},${y + r} V${base} Z`
+      : `M${x},${base} h${bw}`;
+    const zona = s("rect", { x: m.l + i * banda, y: m.t, width: banda, height: altoUtil, class: "zona", tabindex: 0, "aria-label": `${p.titulo}: ${moneda(p.valor)}` });
+    const barra = s("path", { d: camino, class: "barra" + (p.tenue ? " tenue" : "") });
+    const enfocar = (e) => { barra.classList.add("activa"); mostrarTip(e, moneda(p.valor), p.lineas ?? [p.titulo]); };
+    const salir = () => { barra.classList.remove("activa"); ocultarTip(); };
+    zona.addEventListener("pointermove", enfocar);
+    zona.addEventListener("pointerleave", salir);
+    zona.addEventListener("focus", (e) => { const r2 = zona.getBoundingClientRect(); enfocar({ currentTarget: zona, clientX: r2.left + r2.width / 2, clientY: r2.top + 40 }); });
+    zona.addEventListener("blur", salir);
+    svg.append(barra, zona);
+    if (i % cada === 0) {
+      const t = s("text", { x: m.l + i * banda + banda / 2, y: alto - 6, "text-anchor": "middle", class: "tick" });
+      t.textContent = p.rotulo;
+      svg.append(t);
+    }
+  });
+
+  if (destacarMax) {
+    const p = puntos[iMax];
+    const t = s("text", { x: Math.min(ancho - m.r, Math.max(m.l, m.l + iMax * banda + banda / 2)), y: yDe(p.valor) - 8, "text-anchor": "middle", class: "rotulo-valor" });
+    t.textContent = compacto(p.valor);
+    svg.append(t);
+  }
+  cont.append(svg);
 }
 
-function pintarTabla(seccion, clave, filas) {
-  const def = TABLAS[clave];
-  const columnas = def.columnas;
-  const maxTotal = Math.max(...filas.map((f) => Math.abs(f.total)), 1);
-  const cuerpo = filas.length
-    ? filas
-        .map((f) => `<tr>${columnas
-          .map(([campo, , formato], i) => {
-            const v = f[campo];
-            const esNum = typeof v === "number";
-            const barra = campo === "total" ? `<span class="proporcion"><span style="width:${(Math.abs(v) / maxTotal) * 100}%"></span></span>` : "";
-            return `<td class="${esNum ? "num" : ""}${esNum && v < 0 ? " negativo" : ""}">${esc(formato ? formato(v) : v)}${barra}</td>`;
-          })
-          .join("")}</tr>`)
-        .join("")
-    : `<tr><td colspan="${columnas.length}" class="vacio">Sin datos en el rango.</td></tr>`;
-  seccion.innerHTML = `
-    <div class="panel-cabeza"><h2>${esc(def.titulo)}</h2><button type="button" data-exportar="${clave}">Exportar a Excel</button></div>
-    <div class="tabla-contenedor"><table>
-      <thead><tr>${columnas.map(([campo, titulo, formato]) => `<th class="${formato ? "num" : ""}">${esc(titulo)}</th>`).join("")}</tr></thead>
-      <tbody>${cuerpo}</tbody>
-    </table></div>`;
+// ---------- Secciones ----------
+function textoRango(desde, hasta) {
+  if (!desde) return "Todo el periodo";
+  if (desde === hasta) return fechaLarga(desde);
+  return `Del ${fechaCorta(desde)} al ${fechaCorta(hasta)} de ${hasta.slice(0, 4)}`;
+}
+
+function pintarRango() {
+  const p = parametros();
+  const partes = [textoRango(p.get("desde"), p.get("hasta"))];
+  const hd = p.get("horaDesde") || "00:00";
+  const hh = p.get("horaHasta") || "23:59";
+  partes.push(hd === "00:00" && hh === "23:59" ? "todo el día" : `de ${hd} a ${hh}`);
+  for (const [campo, nombre] of [["bodega", "punto"], ["vendedor", "vendedor"], ["grupo", "pago"], ["fpago", "forma de pago"], ["linea", "línea"]]) {
+    const sel = form.elements[campo];
+    if (sel.value) partes.push(`${nombre}: ${sel.selectedOptions[0].textContent}`);
+  }
+  $("#rango-texto").textContent = partes.join(" · ");
+}
+
+function nodoDelta(actual, antes, subirEsBueno, etiqueta) {
+  if (antes === null || antes === undefined || !datos.rangoPrevio || datos.previoVacio) return null;
+  if (!antes) return h("span", {}, `sin ventas en ${etiqueta}`);
+  const cambio = (actual - antes) / Math.abs(antes);
+  const sube = cambio >= 0;
+  const bueno = sube === subirEsBueno;
+  const p = h("span", { class: "delta " + (Math.abs(cambio) < 0.005 ? "" : bueno ? "bueno" : "malo") },
+    h("span", { class: "flecha", "aria-hidden": "true" }, Math.abs(cambio) < 0.005 ? "＝" : sube ? "▲" : "▼"),
+    h("span", { class: "flecha" }, porcentaje(Math.abs(cambio))),
+    h("span", {}, `vs. ${etiqueta}`));
+  return p;
+}
+
+function pintarHero(r, previo) {
+  $("#hero-valor").textContent = moneda(r.totalFacturado);
+  const d = $("#hero-delta");
+  d.replaceChildren();
+  const etiqueta = datos.rangoPrevio ? textoRango(datos.rangoPrevio.desde, datos.rangoPrevio.hasta).replace(/^Del /, "").toLowerCase() : "";
+  const n = previo ? nodoDelta(r.totalFacturado, previo.totalFacturado, true, etiqueta) : null;
+  if (n) {
+    d.className = n.className;
+    d.replaceChildren(...n.childNodes);
+  } else {
+    d.className = "delta";
+    d.textContent = `${entero.format(r.facturas)} facturas`;
+  }
+}
+
+function pintarKpis(r, previo) {
+  const etiqueta = "periodo anterior";
+  const kpi = (titulo, valor, nota, actual, antes, subirEsBueno = true) =>
+    h("div", { class: "kpi" },
+      h("span", { class: "etiqueta" }, titulo),
+      h("span", { class: "kpi-valor" }, valor),
+      nodoDelta(actual, antes, subirEsBueno, etiqueta) ?? h("span", { class: "kpi-nota" }, nota));
+  $("#kpis").replaceChildren(
+    kpi("Plata recibida", moneda(r.ingresos), "Efectivo + bancos", r.ingresos, previo?.ingresos),
+    kpi("Vendido a crédito", moneda(r.credito), "Por cobrar", r.credito, previo?.credito),
+    kpi("Facturas", entero.format(r.facturas), "Ventas hechas", r.facturas, previo?.facturas),
+    kpi("Ticket promedio", moneda(r.ticketPromedio), "Por factura", r.ticketPromedio, previo?.ticketPromedio),
+    kpi("Devoluciones", moneda(r.devoluciones), `${entero.format(r.documentosDevolucion)} documentos`, r.devoluciones, previo?.devoluciones, false),
+  );
+}
+
+const COLOR_GRUPO = {
+  "Efectivo": ["var(--serie-1)", false],
+  "Bancos y electrónicos": ["var(--serie-2)", false],
+  "Crédito": ["var(--serie-3)", false],
+  "Anticipos": ["var(--serie-4)", true],
+  "Sin clasificar": ["var(--neutro-dato)", true],
+};
+const ORDEN_GRUPOS = Object.keys(COLOR_GRUPO);
+
+function pintarPagos(informe) {
+  const cont = $("#pagos");
+  cont.replaceChildren();
+  const grupos = ORDEN_GRUPOS.map((g) => informe.porGrupoPago.find((x) => x.grupo === g)).filter((g) => g && g.total > 0);
+  const total = grupos.reduce((a, g) => a + g.total, 0);
+  if (!total) { cont.append(h("p", { class: "vacio" }, "Sin pagos en este rango.")); return; }
+  const formas = informe.porFormaPago;
+  const barra = h("div", { class: "segmentos", role: "img", "aria-label": grupos.map((g) => `${g.grupo} ${porcentaje(g.total / total)}`).join(", ") });
+  const leyenda = h("ul", { class: "leyenda-pagos" });
+  for (const g of grupos) {
+    const [color, textoOscuro] = COLOR_GRUPO[g.grupo];
+    const parte = g.total / total;
+    const seg = h("div", { class: "segmento" + (textoOscuro ? " oscuro-texto" : ""), style: { flexGrow: String(parte), flexBasis: "0", background: color } });
+    // El porcentaje solo se escribe si cabe en el bloque.
+    requestAnimationFrame(() => { if (seg.clientWidth > 52) seg.textContent = porcentaje(parte); });
+    const principales = formas.filter((f) => f.grupo === g.grupo).slice(0, 3).map((f) => `${f.nombre} ${compacto(f.total)}`);
+    seg.addEventListener("pointermove", (e) => mostrarTip(e, moneda(g.total), [`${g.grupo} · ${porcentaje(parte)}`, `${entero.format(g.facturas)} facturas`, ...principales]));
+    seg.addEventListener("pointerleave", ocultarTip);
+    barra.append(seg);
+    leyenda.append(h("li", {},
+      h("span", { class: "muestra", style: { background: color } }),
+      h("span", {}, g.grupo),
+      h("span", { class: "monto" }, moneda(g.total)),
+      h("span", { class: "pie" }, `${porcentaje(parte)} · ${principales.join(" · ")}`)));
+  }
+  cont.append(barra, leyenda);
+}
+
+function pintarGraficos(informe) {
+  columnas($("#grafico-hora"), informe.porHora.map((x) => ({
+    valor: x.total,
+    rotulo: `${x.hora}h`,
+    titulo: `${String(x.hora).padStart(2, "0")}:00 a ${String(x.hora).padStart(2, "0")}:59`,
+    lineas: [`${String(x.hora).padStart(2, "0")}:00 a ${String(x.hora).padStart(2, "0")}:59`, `${entero.format(x.facturas)} facturas`],
+  })), { titulo: "Ventas por hora", rotuloCada: innerWidth < 600 ? 3 : 1 });
+
+  // Días: se completan los días sin ventas para que el eje no mienta.
+  const porFecha = new Map(informe.porDia.map((d) => [d.fecha, d]));
+  const p = parametros();
+  const desde = p.get("desde") || informe.porDia[0]?.fecha;
+  const hasta = p.get("hasta") || informe.porDia.at(-1)?.fecha;
+  const dias = [];
+  if (desde && hasta && diasEntre(desde, hasta) <= 400) for (let f = desde; f <= hasta; f = sumarDias(f, 1)) dias.push(porFecha.get(f) ?? { fecha: f, total: 0, facturas: 0 });
+  columnas($("#grafico-dia"), dias.map((d) => ({
+    valor: d.total,
+    rotulo: fechaEje(d.fecha),
+    titulo: fechaLarga(d.fecha),
+    lineas: [fechaLarga(d.fecha), `${entero.format(d.facturas)} facturas`],
+  })), { titulo: "Ventas por día" });
+
+  // Día de la semana: promedio por día (contando también los días en cero).
+  const semana = [1, 2, 3, 4, 5, 6, 0].map((n) => ({ n, total: 0, dias: 0 }));
+  for (const d of dias) {
+    const w = semana.find((x) => x.n === new Date(d.fecha + "T00:00:00").getDay());
+    w.total += d.total;
+    w.dias++;
+  }
+  const contSemana = $("#grafico-semana");
+  if (dias.length < 7) {
+    contSemana.replaceChildren(h("p", { class: "vacio" }, "Elige al menos 7 días para comparar los días de la semana."));
+  } else {
+    columnas(contSemana, semana.map((w) => ({
+      valor: w.dias ? w.total / w.dias : 0,
+      rotulo: DIAS[w.n].slice(0, 3),
+      titulo: DIAS[w.n],
+      lineas: [`${DIAS[w.n]}: promedio por día`, `${w.dias} ${w.dias === 1 ? "día" : "días"} en el rango`],
+    })), { titulo: "Promedio por día de la semana" });
+  }
+  return { dias, semana };
+}
+
+function pintarClaves(informe, { dias, semana }) {
+  const r = informe.resumen;
+  const lista = $("#claves");
+  lista.replaceChildren();
+  const item = (...partes) => lista.append(h("li", {}, h("span", {}, ...partes)));
+  if (!r.facturas && !r.devoluciones) { item("No hay ventas con estos filtros."); return; }
+  const totalHoras = informe.porHora.reduce((a, x) => a + Math.max(0, x.total), 0);
+  const pico = informe.porHora.reduce((a, x) => (x.total > a.total ? x : a), informe.porHora[0]);
+  if (pico.total > 0) item("La hora más fuerte es de ", h("strong", {}, `${pico.hora}:00 a ${pico.hora}:59`), `, con el ${porcentaje(pico.total / totalHoras)} de lo vendido.`);
+  const conVenta = dias.filter((d) => d.total > 0);
+  if (conVenta.length > 1) {
+    const mejor = conVenta.reduce((a, d) => (d.total > a.total ? d : a));
+    item("El mejor día fue el ", h("strong", {}, fechaLarga(mejor.fecha)), ` con ${compacto(mejor.total)}.`);
+  }
+  if (dias.length >= 14) {
+    const w = semana.filter((x) => x.dias).reduce((a, x) => (x.total / x.dias > a.total / a.dias ? x : a));
+    item("En promedio se vende más los ", h("strong", {}, DIAS[w.n].toLowerCase() + (w.n === 6 || w.n === 0 ? "s" : "")), ".");
+  }
+  const pagado = r.ingresos + r.credito + r.anticipos + r.sinClasificar;
+  if (pagado > 0) item(h("strong", {}, porcentaje(r.ingresos / pagado)), " se recibió de una vez (efectivo o bancos) y ", h("strong", {}, porcentaje(r.credito / pagado)), " quedó a crédito.");
+  const v = informe.porVendedor[0];
+  if (v && informe.porVendedor.length > 1) item(h("strong", {}, v.nombre), ` es quien más vende: ${porcentaje(v.total / r.totalFacturado)} del total.`);
+  const a = informe.articulos[0];
+  if (a) item("El producto que más vende es ", h("strong", {}, a.nombre), ` (${compacto(a.total)}).`);
+  if (r.devoluciones > 0) item(`Las devoluciones son el ${porcentaje(r.devoluciones / (r.totalFacturado + r.devoluciones))} de lo facturado.`);
+}
+
+const RANKINGS = {
+  porVendedor: { titulo: "Vendedores", detalle: (f) => `${entero.format(f.facturas)} fact.`, columnas: [["nombre", "Vendedor"], ["facturas", "Facturas"], ["total", "Total"]] },
+  articulos: { titulo: "Productos que más se venden", detalle: (f) => `${decimal.format(f.cantidad)} und.`, columnas: [["referencia", "Ref."], ["nombre", "Artículo"], ["cantidad", "Cantidad"], ["total", "Total"]] },
+  clientes: { titulo: "Clientes que más compran", detalle: (f) => `${entero.format(f.facturas)} fact.`, columnas: [["nombre", "Cliente"], ["nit", "NIT/CC"], ["facturas", "Facturas"], ["total", "Total"]] },
+  porTipo: { titulo: "Por tipo de documento", nombre: (f) => f.tipo, detalle: (f) => (f.total < 0 && !f.facturas ? "devoluciones" : `${entero.format(f.facturas)} fact.`), columnas: [["tipo", "Tipo"], ["facturas", "Facturas"], ["total", "Total"]] },
+  porBodega: { titulo: "Por punto / bodega", detalle: (f) => `${entero.format(f.facturas)} fact.`, columnas: [["codigo", "Código"], ["nombre", "Bodega"], ["facturas", "Facturas"], ["total", "Total"]] },
+  porFormaPago: { titulo: "Por forma de pago", nombre: (f) => `${f.nombre}`, detalle: (f) => f.grupo, columnas: [["codigo", "Código"], ["nombre", "Forma de pago"], ["grupo", "Grupo"], ["facturas", "Facturas"], ["total", "Total"]] },
+  porLinea: { titulo: "Por línea de producto", detalle: (f) => `${decimal.format(f.cantidad)} und.`, columnas: [["nombre", "Línea"], ["cantidad", "Cantidad"], ["total", "Total"]] },
+};
+const expandidos = new Set();
+
+function pintarRanking(seccion, clave, filas) {
+  const def = RANKINGS[clave];
+  const visibles = expandidos.has(clave) ? filas : filas.slice(0, 8);
+  const max = Math.max(1, ...filas.map((f) => Math.abs(f.total)));
+  const lista = h("ol", { class: "ranking" });
+  for (const f of visibles) {
+    const nombre = def.nombre ? def.nombre(f) : f.nombre || "(sin nombre)";
+    lista.append(h("li", {},
+      h("span", { class: "nombre", title: nombre }, nombre, h("span", { class: "detalle" }, def.detalle(f))),
+      h("span", { class: "valor" }, compacto(f.total)),
+      h("span", { class: "pista" + (f.total < 0 ? " negativa" : ""), "aria-hidden": "true" }, h("span", { style: { width: `${(Math.abs(f.total) / max) * 100}%` } }))));
+  }
+  seccion.replaceChildren(
+    h("div", { class: "tarjeta-cabeza" }, h("h2", {}, def.titulo), h("span", { class: "secundario" }, filas.length ? `${filas.length}${filas.length >= 100 ? "+" : ""} en total` : "")),
+    filas.length ? lista : h("p", { class: "vacio" }, "Sin datos en este rango."),
+    filas.length ? h("div", { class: "pie-ranking" },
+      filas.length > 8 ? h("button", { type: "button", class: "boton-texto", onclick: () => { expandidos.has(clave) ? expandidos.delete(clave) : expandidos.add(clave); pintarRanking(seccion, clave, filas); } }, expandidos.has(clave) ? "Ver menos" : `Ver los ${filas.length}`) : h("span"),
+      h("button", { type: "button", class: "boton-texto", onclick: () => descargarCsv(`${clave}_${parametros().get("desde") ?? ""}_${parametros().get("hasta") ?? ""}.csv`, def.columnas, filas) }, "Exportar a Excel")) : null,
+  );
 }
 
 function pintarFacturas({ total, facturas }) {
-  $("#conteo-facturas").textContent = total > facturas.length ? `(mostrando ${entero.format(facturas.length)} de ${entero.format(total)})` : `(${entero.format(total)})`;
-  const filas = facturas
-    .map((f) => `<tr>
-      <td>${esc(f.tipo)} ${esc(f.numero)}</td><td>${esc(f.movimiento)}</td><td>${esc(f.fecha)}</td><td>${esc(f.hora)}</td>
-      <td>${esc(f.cliente)}</td><td>${esc(f.vendedor)}</td><td>${esc(f.bodega)}</td><td>${esc(f.formaPago)}</td>
-      <td class="num">${entero.format(f.items)}</td><td class="num${f.total < 0 ? " negativo" : ""}">${esc(moneda(f.total))}</td>
-    </tr>`)
-    .join("");
-  $("#tabla-facturas").innerHTML = `
-    <thead><tr><th>Documento</th><th>Movimiento</th><th>Fecha</th><th>Hora</th><th>Cliente</th><th>Vendedor</th><th>Bodega</th><th>Forma de pago</th><th class="num">Ítems</th><th class="num">Total</th></tr></thead>
-    <tbody>${filas || `<tr><td colspan="10" class="vacio">Sin facturas en el rango.</td></tr>`}</tbody>`;
-  const p = parametros();
-  p.set("formato", "csv");
-  $("#exportar-facturas").href = `/api/facturas?${p}`;
+  $("#conteo-facturas").textContent = total > facturas.length ? `(${entero.format(total)}; se ven las ${entero.format(facturas.length)} más recientes)` : `(${entero.format(total)})`;
+  const tabla = $("#tabla-facturas");
+  const cab = ["Documento", "Fecha", "Hora", "Cliente", "Vendedor", "Forma de pago", "Total"];
+  tabla.replaceChildren(
+    h("thead", {}, h("tr", {}, cab.map((c, i) => h("th", { class: i === cab.length - 1 ? "num" : "" }, c)))),
+    h("tbody", {}, facturas.length
+      ? facturas.map((f) => h("tr", {},
+        h("td", {}, `${f.tipo} ${f.numero}${f.movimiento === "Devolución" ? " (devolución)" : ""}`),
+        h("td", {}, f.fecha), h("td", {}, f.hora), h("td", {}, f.cliente), h("td", {}, f.vendedor), h("td", {}, f.formaPago),
+        h("td", { class: "num" + (f.total < 0 ? " negativo" : "") }, moneda(f.total))))
+      : h("tr", {}, h("td", { colspan: cab.length, class: "vacio" }, "Sin facturas en este rango."))));
+  $("#exportar-facturas").href = `/api/facturas?${parametros({ formato: "csv" })}`;
 }
 
-function pintarArchivos(archivos) {
-  const tipos = { ventas: "Ventas", formasPago: "Formas de pago", desconocido: "No se usa", error: "Error al leer" };
-  $("#tabla-archivos").innerHTML = `
-    <thead><tr><th>Archivo</th><th>Tipo</th><th class="num">Filas</th><th class="num">Tamaño</th><th>Modificado</th></tr></thead>
-    <tbody>${archivos
-      .map((a) => `<tr><td>${esc(a.nombre)}</td><td>${esc(tipos[a.tipo] ?? a.tipo)}${a.error ? ` — ${esc(a.error)}` : ""}</td>
-        <td class="num">${a.tipo === "desconocido" ? "" : entero.format(a.filas)}</td>
-        <td class="num">${a.tamano >= 0 ? compacto.format(a.tamano) + "B" : ""}</td>
-        <td>${a.modificado ? esc(new Date(a.modificado).toLocaleString("es-CO")) : ""}</td></tr>`)
-      .join("")}</tbody>`;
+function pintarArchivos() {
+  const tipos = { ventas: "CSV de ventas", formasPago: "Formas de pago", desconocido: "No se usa", error: "Error al leer" };
+  const filas = estado.archivos.map((a) => h("tr", {},
+    h("td", {}, a.nombre), h("td", {}, (tipos[a.tipo] ?? a.tipo) + (a.error ? ` — ${a.error}` : "")),
+    h("td", { class: "num" }, a.tipo === "desconocido" ? "" : entero.format(a.filas)),
+    h("td", {}, a.modificado ? new Date(a.modificado).toLocaleString("es-CO") : "")));
+  if (estado.api) filas.unshift(h("tr", {}, h("td", {}, "Gestion4 (API)"), h("td", {}, "Documentos recibidos"), h("td", { class: "num" }, entero.format(estado.api.documentos)), h("td", {}, estado.api.ultimaRecepcion ? new Date(estado.api.ultimaRecepcion).toLocaleString("es-CO") : "—")));
+  $("#tabla-archivos").replaceChildren(
+    h("thead", {}, h("tr", {}, h("th", {}, "Origen"), h("th", {}, "Tipo"), h("th", { class: "num" }, "Registros"), h("th", {}, "Actualizado"))),
+    h("tbody", {}, filas));
 }
 
 function mostrarAviso(texto) {
@@ -173,87 +395,147 @@ function mostrarAviso(texto) {
   aviso.textContent = texto || "";
 }
 
-// ---------- Flujo ----------
+// ---------- Carga ----------
+function llenarSelect(nombre, opciones) {
+  const sel = form.elements[nombre];
+  const actual = sel.value;
+  sel.length = 1;
+  for (const [valor, texto] of opciones) sel.add(new Option(texto, valor));
+  sel.value = actual;
+}
+
 async function cargarEstado() {
   estado = await pedir("/api/estado");
-  llenarSelect("bodega", estado.bodegas.map((b) => [b.codigo, `${b.codigo} · ${b.nombre}`]));
+  llenarSelect("bodega", estado.bodegas.map((b) => [b.codigo, b.nombre === b.codigo ? b.codigo : `${b.nombre} (${b.codigo})`]));
   llenarSelect("vendedor", estado.vendedores.map((v) => [v, v]));
   llenarSelect("grupo", estado.grupos.map((g) => [g, g]));
-  llenarSelect("fpago", estado.formasPago.map((f) => [f.codigo, `${f.codigo} · ${f.nombre}`]));
+  llenarSelect("fpago", estado.formasPago.map((f) => [f.codigo, `${f.nombre} (${f.codigo})`]));
   llenarSelect("linea", estado.lineas.map((l) => [l, l]));
-  pintarArchivos(estado.archivos);
-
   const { desde, hasta } = estado.rango;
-  $("#estado-datos").textContent = estado.filas
-    ? `${entero.format(estado.filas)} filas · datos del ${desde} al ${hasta} · leído ${new Date(estado.ultimaLectura).toLocaleTimeString("es-CO")}`
-    : "Sin datos";
-  if (estado.api?.documentos) {
-    const ultima = estado.api.ultimaRecepcion ? ` · último envío ${new Date(estado.api.ultimaRecepcion).toLocaleString("es-CO")}` : "";
-    $("#estado-datos").textContent += ` · Gestion4: ${entero.format(estado.api.documentos)} documentos${ultima}`;
-  }
-
+  const partes = [estado.filas ? `Datos del ${fechaCorta(desde)} al ${fechaCorta(hasta)} de ${hasta.slice(0, 4)}` : "Sin datos"];
+  if (estado.api?.ultimaRecepcion) partes.push(`último envío de Gestion4: ${new Date(estado.api.ultimaRecepcion).toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short" })}`);
+  $("#estado-datos").textContent = partes.join(" · ");
   const avisos = [];
-  if (!estado.filas) avisos.push(`Sin datos: no hay archivos de ventas en ${estado.carpeta} ni documentos recibidos de Gestion4.`);
-  if (estado.filas && !estado.tieneFormasPago) avisos.push("Falta formas-pago.csv en la carpeta: las formas de pago no se pueden clasificar en efectivo, bancos o crédito.");
-  else if (estado.sinClasificar.length) avisos.push(`Formas de pago sin clasificar: ${estado.sinClasificar.join(", ")}. Agrégalas en formas-pago.csv.`);
+  if (!estado.filas) avisos.push("Todavía no hay ventas: no llegan archivos CSV ni envíos de Gestion4.");
+  if (estado.filas && !estado.tieneFormasPago) avisos.push("Falta formas-pago.csv: no se puede separar efectivo, bancos y crédito.");
+  else if (estado.sinClasificar.length) avisos.push(`Hay formas de pago sin clasificar (${estado.sinClasificar.join(", ")}). Agrégalas en formas-pago.csv.`);
   mostrarAviso(avisos.join(" "));
 }
 
+// Periodo anterior del mismo largo, para comparar.
+function rangoPrevio() {
+  const p = parametros();
+  const desde = p.get("desde");
+  const hasta = p.get("hasta");
+  if (!desde || !hasta) return null;
+  const largo = diasEntre(desde, hasta) + 1;
+  return { desde: sumarDias(desde, -largo), hasta: sumarDias(desde, -1) };
+}
+
+let consulta = 0;
 async function consultar() {
+  const yo = ++consulta;
   const main = $("#contenido");
   main.classList.add("cargando");
+  marcarActivos();
+  pintarRango();
   try {
     const p = parametros();
-    const [informe, facturas] = await Promise.all([pedir(`/api/informe?${p}`), pedir(`/api/facturas?${p}`)]);
-    ultimoInforme = informe;
-    pintarTarjetas(informe.resumen);
-    pintarGrafico($("#grafico-hora"), informe.porHora.map((h) => ({
-      valor: h.total,
-      rotulo: `${h.hora}h`,
-      titulo: `${String(h.hora).padStart(2, "0")}:00–${String(h.hora).padStart(2, "0")}:59 · ${moneda(h.total)} · ${entero.format(h.facturas)} facturas`,
-    })));
-    pintarGrafico($("#grafico-dia"), informe.porDia.map((d) => ({
-      valor: d.total,
-      rotulo: d.fecha.slice(5),
-      titulo: `${d.fecha} · ${moneda(d.total)} · ${entero.format(d.facturas)} facturas`,
-    })));
-    for (const seccion of document.querySelectorAll("[data-tabla]")) pintarTabla(seccion, seccion.dataset.tabla, informe[seccion.dataset.tabla]);
+    const previo = rangoPrevio();
+    const [informe, facturas, infPrevio] = await Promise.all([
+      pedir(`/api/informe?${p}`),
+      pedir(`/api/facturas?${p}`),
+      previo ? pedir(`/api/informe?${parametros(previo)}`) : null,
+    ]);
+    if (yo !== consulta) return; // llegó una consulta más nueva
+    datos = { informe, facturas, rangoPrevio: previo, previoVacio: !infPrevio || (infPrevio.resumen.facturas === 0 && infPrevio.resumen.devoluciones === 0) };
+    const prevRes = infPrevio?.resumen ?? null;
+    pintarHero(informe.resumen, prevRes);
+    pintarKpis(informe.resumen, prevRes);
+    pintarPagos(informe);
+    const serie = pintarGraficos(informe);
+    pintarClaves(informe, serie);
+    for (const sec of document.querySelectorAll("[data-ranking]")) {
+      const filas = informe[sec.dataset.ranking] ?? [];
+      // Sin líneas de producto (solo llegan por CSV o SendArticulos) la tarjeta no dice nada.
+      sec.hidden = sec.dataset.ranking === "porLinea" && filas.every((f) => f.nombre === "(sin línea)");
+      if (!sec.hidden) pintarRanking(sec, sec.dataset.ranking, filas);
+    }
     pintarFacturas(facturas);
+    pintarArchivos();
   } catch (e) {
     mostrarAviso(e.message);
   } finally {
-    main.classList.remove("cargando");
+    if (yo === consulta) main.classList.remove("cargando");
   }
 }
 
-function aplicarAtajo(atajo) {
+// ---------- Filtros ----------
+function aplicarPeriodo(periodo) {
   const { desde, hasta } = estado?.rango ?? {};
   if (!hasta) return;
   const f = form.elements;
-  if (atajo === "ultimo") { f.desde.value = hasta; f.hasta.value = hasta; }
-  if (atajo === "7") { f.desde.value = sumarDias(hasta, -6); f.hasta.value = hasta; }
-  if (atajo === "mes") { f.desde.value = hasta.slice(0, 8) + "01"; f.hasta.value = hasta; }
-  if (atajo === "todo") { f.desde.value = desde; f.hasta.value = hasta; }
+  const rangos = {
+    ultimo: [hasta, hasta],
+    7: [sumarDias(hasta, -6), hasta],
+    30: [sumarDias(hasta, -29), hasta],
+    mes: [hasta.slice(0, 8) + "01", hasta],
+    todo: [desde, hasta],
+  };
+  [f.desde.value, f.hasta.value] = rangos[periodo];
   consultar();
 }
 
-form.addEventListener("submit", (e) => { e.preventDefault(); cargarEstado().then(consultar).catch((err) => mostrarAviso(err.message)); });
-form.addEventListener("click", (e) => { const b = e.target.closest("[data-atajo]"); if (b) aplicarAtajo(b.dataset.atajo); });
-document.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-exportar]");
-  if (!b || !ultimoInforme) return;
-  const clave = b.dataset.exportar;
-  descargarCsv(`${clave}_${sufijoRango()}.csv`, TABLAS[clave].columnas, ultimoInforme[clave]);
+function marcarActivos() {
+  const f = form.elements;
+  const { desde, hasta } = estado?.rango ?? {};
+  const actual = { ultimo: [hasta, hasta], 7: [hasta && sumarDias(hasta, -6), hasta], 30: [hasta && sumarDias(hasta, -29), hasta], mes: [hasta?.slice(0, 8) + "01", hasta], todo: [desde, hasta] };
+  let marcado = false;
+  for (const b of form.querySelectorAll("[data-periodo]")) {
+    const [d, hh] = actual[b.dataset.periodo];
+    const si = !marcado && f.desde.value === d && f.hasta.value === hh;
+    if (si) marcado = true;
+    b.setAttribute("aria-pressed", String(si));
+  }
+  for (const b of form.querySelectorAll("[data-horario]")) {
+    const [d, hh] = b.dataset.horario.split("-");
+    b.setAttribute("aria-pressed", String((f.horaDesde.value || "00:00") === d && (f.horaHasta.value || "23:59") === hh));
+  }
+}
+
+let espera;
+form.addEventListener("input", () => { clearTimeout(espera); espera = setTimeout(consultar, 350); });
+form.addEventListener("submit", (e) => { e.preventDefault(); consultar(); });
+form.addEventListener("click", (e) => {
+  const periodo = e.target.closest("[data-periodo]");
+  if (periodo) return aplicarPeriodo(periodo.dataset.periodo);
+  const horario = e.target.closest("[data-horario]");
+  if (horario) {
+    [form.elements.horaDesde.value, form.elements.horaHasta.value] = horario.dataset.horario.split("-");
+    consultar();
+  }
+});
+$("#mas-filtros").addEventListener("click", (e) => {
+  const extra = $("#filtros-extra");
+  extra.hidden = !extra.hidden;
+  e.currentTarget.setAttribute("aria-expanded", String(!extra.hidden));
+});
+$("#limpiar").addEventListener("click", () => {
+  for (const n of ["bodega", "vendedor", "grupo", "fpago", "linea"]) form.elements[n].value = "";
+  consultar();
+});
+let anchoPrevio = innerWidth;
+addEventListener("resize", () => {
+  if (Math.abs(innerWidth - anchoPrevio) < 40 || !datos) return;
+  anchoPrevio = innerWidth;
+  pintarGraficos(datos.informe);
 });
 
 (async () => {
   try {
     await cargarEstado();
-    if (estado.rango.hasta) {
-      form.elements.desde.value = estado.rango.hasta;
-      form.elements.hasta.value = estado.rango.hasta;
-    }
-    await consultar();
+    if (estado.rango.hasta) aplicarPeriodo(diasEntre(estado.rango.desde, estado.rango.hasta) > 30 ? "30" : "todo");
+    else consultar();
   } catch (e) {
     mostrarAviso(e.message);
   }
