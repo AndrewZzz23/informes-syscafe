@@ -186,9 +186,13 @@ async function cargarEstado() {
   $("#estado-datos").textContent = estado.filas
     ? `${entero.format(estado.filas)} filas · datos del ${desde} al ${hasta} · leído ${new Date(estado.ultimaLectura).toLocaleTimeString("es-CO")}`
     : "Sin datos";
+  if (estado.api?.documentos) {
+    const ultima = estado.api.ultimaRecepcion ? ` · último envío ${new Date(estado.api.ultimaRecepcion).toLocaleString("es-CO")}` : "";
+    $("#estado-datos").textContent += ` · Gestion4: ${entero.format(estado.api.documentos)} documentos${ultima}`;
+  }
 
   const avisos = [];
-  if (!estado.filas) avisos.push(`No hay archivos de ventas en ${estado.carpeta}.`);
+  if (!estado.filas) avisos.push(`Sin datos: no hay archivos de ventas en ${estado.carpeta} ni documentos recibidos de Gestion4.`);
   if (estado.filas && !estado.tieneFormasPago) avisos.push("Falta formas-pago.csv en la carpeta: las formas de pago no se pueden clasificar en efectivo, bancos o crédito.");
   else if (estado.sinClasificar.length) avisos.push(`Formas de pago sin clasificar: ${estado.sinClasificar.join(", ")}. Agrégalas en formas-pago.csv.`);
   mostrarAviso(avisos.join(" "));

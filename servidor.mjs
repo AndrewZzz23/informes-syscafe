@@ -1,7 +1,7 @@
 // Informes Syscafé: lee los CSV que exporta Syscafé y muestra los informes en
 // el navegador. Sin base de datos ni dependencias: solo Node.js.
 //
-// Uso:  node servidor.mjs [--carpeta RUTA] [--puerto 5000]
+// Uso:  node servidor.mjs [--carpeta RUTA] [--puerto 5000] [--token SECRETO]
 // También se puede usar config.json (ver config.ejemplo.json).
 import http from "node:http";
 import fs from "node:fs";
@@ -9,6 +9,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { Almacen } from "./lib/datos.mjs";
+import { Receptor } from "./lib/receptor.mjs";
 import { calcularInforme, listarFacturas, estado } from "./lib/informe.mjs";
 
 const raiz = path.dirname(fileURLToPath(import.meta.url));
@@ -17,19 +18,27 @@ function leerConfig() {
   let config = {};
   const archivo = path.join(raiz, "config.json");
   if (fs.existsSync(archivo)) config = JSON.parse(fs.readFileSync(archivo, "utf8"));
+  // Rutas relativas: las de config.json, contra la carpeta del programa; las de
+  // la línea de comandos o CARPETA, contra la carpeta desde donde se ejecuta.
+  let carpeta = config.carpeta ? path.resolve(raiz, config.carpeta) : path.join(raiz, "datos");
+  if (process.env.CARPETA) carpeta = path.resolve(process.env.CARPETA);
   const args = process.argv.slice(2);
   for (let i = 0; i < args.length; i += 2) {
     const clave = args[i].replace(/^--/, "");
-    if (args[i + 1] !== undefined) config[clave] = args[i + 1];
+    if (args[i + 1] === undefined) continue;
+    if (clave === "carpeta") carpeta = path.resolve(args[i + 1]);
+    else config[clave] = args[i + 1];
   }
   return {
-    carpeta: path.resolve(raiz, config.carpeta || process.env.CARPETA || "datos"),
+    carpeta,
     puerto: Number(config.puerto || process.env.PORT || 5000),
+    token: String(config.token || process.env.TOKEN || ""),
   };
 }
 
 const config = leerConfig();
-const almacen = new Almacen(config.carpeta);
+const receptor = new Receptor(config.carpeta);
+const almacen = new Almacen(config.carpeta, receptor);
 
 const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
 
@@ -48,6 +57,64 @@ function aCsvExcel(columnas, filas) {
   const lineas = [columnas.map(([, titulo]) => celda(titulo)).join(";")];
   for (const f of filas) lineas.push(columnas.map(([campo]) => celda(f[campo])).join(";"));
   return "﻿" + lineas.join("\r\n");
+}
+
+// ---------- Recepción desde el scheduler de Gestion4 ----------
+// Rutas: {m.url}/SendDocument, /SendArticulos, /SendStock, /SendCliente (PUT, array JSON).
+// Siempre responde 200 a lo que entiende: otro código hace que Gestion4 aborte la rutina.
+const MAX_CUERPO = 50 * 1024 * 1024;
+let cabecerasRegistradas = false;
+
+function tokenDe(req) {
+  const auth = String(req.headers.authorization ?? "").trim();
+  if (auth) return auth.replace(/^(bearer|jwt|token)\s+/i, "");
+  for (const h of ["jwtoken", "jwt", "token", "x-token", "x-api-key"]) if (req.headers[h]) return String(req.headers[h]).trim();
+  return "";
+}
+
+function leerCuerpo(req) {
+  return new Promise((resolver, rechazar) => {
+    const partes = [];
+    let tamano = 0;
+    req.on("data", (p) => {
+      tamano += p.length;
+      if (tamano > MAX_CUERPO) { rechazar(new Error("Petición demasiado grande")); req.destroy(); return; }
+      partes.push(p);
+    });
+    req.on("end", () => resolver(Buffer.concat(partes)));
+    req.on("error", rechazar);
+  });
+}
+
+async function recibir(req, res, url) {
+  const entidad = url.pathname.split("/").filter(Boolean).pop()?.toLowerCase();
+  if (!cabecerasRegistradas) {
+    // Para confirmar en qué cabecera llega el token (sin mostrar valores).
+    console.log(`Primera petición de Gestion4 a ${url.pathname}. Cabeceras: ${Object.keys(req.headers).join(", ")}`);
+    cabecerasRegistradas = true;
+  }
+  if (config.token && tokenDe(req) !== config.token) {
+    console.warn(`Rechazada ${url.pathname} desde ${req.socket.remoteAddress}: token inválido`);
+    return enviarJson(res, { error: "Token inválido" }, 401);
+  }
+  let lote;
+  try {
+    const cuerpo = (await leerCuerpo(req)).toString("utf8").replace(/^\uFEFF/, "");
+    lote = JSON.parse(cuerpo);
+  } catch (e) {
+    console.warn(`JSON inválido en ${url.pathname}: ${e.message}`);
+    return enviarJson(res, { error: `JSON inválido: ${e.message}` }, 400);
+  }
+  if (!Array.isArray(lote)) lote = [lote];
+
+  let resultado = { aceptados: 0, errores: [] };
+  if (entidad === "senddocument") resultado = await receptor.recibirDocumentos(lote);
+  else if (entidad === "sendarticulos") resultado = await receptor.recibirArticulos(lote);
+  else resultado.ignorados = lote.length; // stock y clientes: no se usan en los informes
+
+  const hora = new Date().toLocaleTimeString("es-CO");
+  console.log(`${hora} ${url.pathname}: ${lote.length} recibidos, ${resultado.aceptados} guardados${resultado.errores.length ? `, ${resultado.errores.length} con error: ${resultado.errores.slice(0, 3).join(" | ")}` : ""}`);
+  return enviarJson(res, { ok: true, recibidos: lote.length, ...resultado });
 }
 
 async function api(url, res) {
@@ -90,7 +157,8 @@ function estatico(url, res) {
 const servidor = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   try {
-    if (url.pathname.startsWith("/api/")) await api(url, res);
+    if (req.method === "PUT" || req.method === "POST") await recibir(req, res, url);
+    else if (url.pathname.startsWith("/api/")) await api(url, res);
     else estatico(url, res);
   } catch (e) {
     console.error(e);
@@ -105,7 +173,10 @@ servidor.listen(config.puerto, "0.0.0.0", async () => {
   for (const red of Object.values(os.networkInterfaces()).flat()) {
     if (red && red.family === "IPv4" && !red.internal) console.log(`Abrir en la red:   http://${red.address}:${config.puerto}`);
   }
+  console.log(`Gestion4 -> m.url = http://<IP de este PC>:${config.puerto}/gestion4`);
+  if (!config.token) console.warn("AVISO: sin token configurado, se acepta cualquier envío. Pon \"token\" en config.json.");
   try {
+    await receptor.cargar();
     const t = Date.now();
     await almacen.actualizar();
     console.log(`Leídas ${almacen.filas.length.toLocaleString("es-CO")} filas de ventas en ${((Date.now() - t) / 1000).toFixed(1)} s`);

@@ -4,3 +4,5 @@ datos-demo/
 config.json
 *.csv
 !test/**/*.csv
+api/
+e2e/

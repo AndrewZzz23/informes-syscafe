@@ -1,10 +1,16 @@
 # Informes Syscafé
 
-Lee los CSV de ventas que exporta Syscafé (módulo `EXPORT`) y muestra en el navegador
-los informes de ventas e ingresos por rango de fechas y de horas.
+Muestra en el navegador los informes de ventas e ingresos por rango de fechas y de horas, con
+los datos de Syscafé. Los recibe de dos formas (se pueden usar juntas):
 
-Es un solo programa en Node.js, sin base de datos ni dependencias: cada consulta revisa
-la carpeta de exportación y vuelve a leer solo los archivos que cambiaron.
+- **API (recomendado):** el scheduler de Gestion4 (Exportador Contab -> API) le envía los
+  documentos por `PUT`. Trae las formas de pago reales de cada factura (`fpagos[]`, divididas
+  por medio) y si está anulada.
+- **CSV:** lee los archivos que deja el módulo `EXPORT` en una carpeta.
+
+Es un solo programa en Node.js, sin base de datos ni dependencias. Los documentos del API se
+guardan en `<carpeta>/api/documentos-AAAA-MM-DD.json` (uno por día); los CSV se vuelven a leer
+solo cuando cambian.
 
 ## Informes
 
@@ -31,7 +37,33 @@ npm run demo
 
 Genera 30 días de ventas ficticias en `datos-demo/` y abre el servidor en http://localhost:5000.
 
-## Usarlo con Syscafé
+## Usarlo con el API de Gestion4
+
+1. Copia `config.ejemplo.json` como `config.json`, pon la carpeta de datos y un `token` largo.
+2. Inicia el programa (`iniciar.cmd`). La consola muestra la IP del PC.
+3. En el scheduler de Gestion4:
+
+   ```
+   m.url           = 'http://IP-DEL-PC:5000/gestion4'
+   m.token         = 'el mismo token de config.json'
+   m.senddocsdesde = 8        && días que reenvía en cada corrida (30 = mes)
+   ```
+
+   Recibe `SendDocument` (y `SendArticulos`, para el grupo de cada artículo). `SendStock` y
+   `SendCliente` se responden con 200 y se ignoran, para que Gestion4 no aborte la rutina.
+
+- Cada documento se reemplaza por `tipo` + `numero`: el reenvío de los últimos días no duplica.
+- Ventas = `clasedoc` `FV`; devoluciones = `DV` (restan); pedidos (`PE`) y anulados no cuentan.
+- La hora sale del campo `hora` (`HH:MM`).
+- El token se acepta en `Authorization: Bearer ...` (también `Authorization: ...` solo, o en las
+  cabeceras `jwtoken`, `jwt`, `token`, `x-token` o `x-api-key`). La primera petición deja en la
+  consola los nombres de las cabeceras que llegaron, para confirmar cuál usa Gestion4.
+- Si un documento llega por API y también está en un CSV, cuenta el del API.
+- `formas-pago.csv` (ver abajo) sigue haciendo falta para clasificar los códigos de `fpagos`.
+- Los nombres de bodega y la línea de cada artículo se toman de los CSV si los hay; si no, se
+  muestra el código de bodega y el grupo que llegó por `SendArticulos`.
+
+## Usarlo con el CSV de Syscafé
 
 1. **Configura el export** para que deje los archivos en una carpeta local:
 
@@ -63,9 +95,11 @@ Genera 30 días de ventas ficticias en `datos-demo/` y abre el servidor en http:
 - `vtasdevol` distinto de `VENTA` es devolución y siempre resta.
 - Venta neta = `vrtotal`. Total = `vrtotal` + `vriva` + `vripocon`.
 - Si una factura aparece en varios archivos, cuenta la del archivo modificado más reciente.
-- Ingresos se calculan con la forma de pago de cada factura. Si en Syscafé una factura
-  se paga con varios medios, el export trae uno solo, así que el reparto por medio de pago es
-  aproximado. Para cuadrar caja exacta haría falta el export de recaudos o el contable.
+- Ingresos por forma de pago: con el API se usan los valores de `fpagos[]`, que vienen
+  divididos por medio. Con el CSV cada factura trae una sola forma de pago, así que si se pagó
+  con varios medios el reparto es aproximado.
+- El filtro de línea no afecta los totales por forma de pago (los pagos son de la factura,
+  no de cada artículo).
 - Archivos en UTF-8 o Windows-1252; separador coma, punto y coma o tabulador.
 
 ## Pruebas

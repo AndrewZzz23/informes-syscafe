@@ -1,4 +1,5 @@
 {
   "carpeta": "C:\\Syscafe\\export",
-  "puerto": 5000
+  "puerto": 5000,
+  "token": "cambia-este-token-por-uno-largo"
 }
