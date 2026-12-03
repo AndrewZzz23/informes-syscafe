@@ -194,6 +194,9 @@ function nodoDelta(actual, antes, subirEsBueno, etiqueta) {
 
 function pintarHero(r, previo) {
   $("#hero-valor").textContent = moneda(r.totalFacturado);
+  $("#hero-desglose").textContent = r.devoluciones
+    ? `Ventas ${moneda(r.totalFacturado + r.devoluciones)} − devoluciones ${moneda(r.devoluciones)}`
+    : "Sin devoluciones en este rango";
   const d = $("#hero-delta");
   d.replaceChildren();
   const etiqueta = datos.rangoPrevio ? textoRango(datos.rangoPrevio.desde, datos.rangoPrevio.hasta).replace(/^Del /, "").toLowerCase() : "";
@@ -203,7 +206,7 @@ function pintarHero(r, previo) {
     d.replaceChildren(...n.childNodes);
   } else {
     d.className = "delta";
-    d.textContent = `${entero.format(r.facturas)} facturas`;
+    d.textContent = `${entero.format(r.facturas)} facturas de venta`;
   }
 }
 
@@ -215,10 +218,10 @@ function pintarKpis(r, previo) {
       h("span", { class: "kpi-valor" }, valor),
       nodoDelta(actual, antes, subirEsBueno, etiqueta) ?? h("span", { class: "kpi-nota" }, nota));
   $("#kpis").replaceChildren(
-    kpi("Plata recibida", moneda(r.ingresos), "Efectivo + bancos", r.ingresos, previo?.ingresos),
+    kpi("Plata recibida", moneda(r.ingresos), "Efectivo + bancos, menos lo devuelto", r.ingresos, previo?.ingresos),
     kpi("Vendido a crédito", moneda(r.credito), "Por cobrar", r.credito, previo?.credito),
-    kpi("Facturas", entero.format(r.facturas), "Ventas hechas", r.facturas, previo?.facturas),
-    kpi("Ticket promedio", moneda(r.ticketPromedio), "Por factura", r.ticketPromedio, previo?.ticketPromedio),
+    kpi("Facturas", entero.format(r.facturas), "Sin contar devoluciones", r.facturas, previo?.facturas),
+    kpi("Ticket promedio", moneda(r.ticketPromedio), "Venta promedio por factura", r.ticketPromedio, previo?.ticketPromedio),
     kpi("Devoluciones", moneda(r.devoluciones), `${entero.format(r.documentosDevolucion)} documentos`, r.devoluciones, previo?.devoluciones, false),
   );
 }
