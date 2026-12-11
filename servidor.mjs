@@ -40,7 +40,7 @@ const config = leerConfig();
 const receptor = new Receptor(config.carpeta);
 const almacen = new Almacen(config.carpeta, receptor);
 
-const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
+const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json; charset=utf-8", ".webmanifest": "application/manifest+json", ".png": "image/png" };
 
 function enviarJson(res, datos, codigo = 200) {
   res.writeHead(codigo, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
@@ -150,7 +150,14 @@ async function api(url, res) {
 }
 
 function estatico(url, res) {
-  const relativo = url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname).replace(/^\/+/, "");
+  let relativo = decodeURIComponent(url.pathname).replace(/^\/+/, "");
+  // Carpeta (termina en "/" o no tiene extensión): su index.html. Así /app abre la app del celular.
+  if (relativo && !relativo.endsWith("/") && !path.extname(relativo)) {
+    // Sin la barra final, las rutas relativas de la página (app.css, app.js) apuntarían a la raíz.
+    res.writeHead(301, { Location: url.pathname + "/" + url.search });
+    return res.end();
+  }
+  if (!relativo || relativo.endsWith("/")) relativo = path.join(relativo, "index.html");
   const archivo = path.join(raiz, "public", relativo);
   if (!archivo.startsWith(path.join(raiz, "public") + path.sep)) { res.writeHead(403); return res.end(); }
   fs.readFile(archivo, (err, contenido) => {

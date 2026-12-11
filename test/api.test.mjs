@@ -126,6 +126,11 @@ test("campos nuevos del PRG: bodega real con nombre, línea, grupo, costo, motiv
   const inf = calcularInforme(almacen, {});
   assert.deepEqual(inf.porPunto.map((b) => [b.codigo, b.nombre, b.total]), [["005", "PUNTO SALADO", 500]]);
   assert.deepEqual(inf.porRuta.map((b) => b.codigo), ["IB1"]);
+  // Horas por punto (para la hoja de detalle de la app): venta a las 10 y devolución a las 12.
+  const salado = inf.porPunto[0];
+  assert.equal(salado.horas.length, 24);
+  assert.deepEqual([salado.horas[10], salado.horas[12]], [1000, -500]);
+  assert.equal(salado.horas.reduce((a, b) => a + b, 0), salado.total);
   assert.equal(inf.porLinea[0].nombre, "PRODUCTO TERMINADO");
   assert.equal(inf.porGrupoArt[0].nombre, "PANADERIA");
   assert.deepEqual(inf.porMotivo.map((m) => [m.nombre, m.total]), [["PRODUCTO VENCIDO", -500]]);

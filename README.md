@@ -25,6 +25,17 @@ solo cuando cambian.
 Filtros: fechas, rango de horas (se aplica a cada día; si la hora inicial es mayor que la
 final, cruza la medianoche), bodega, vendedor, grupo de pago, forma de pago y línea.
 
+## App del celular
+
+En el celular, con el wifi del negocio, abre `http://<IP de este PC>:<puerto>/app` (la IP
+sale al arrancar el programa). Tiene cuatro pestañas: **Hoy** (ventas, puntos, horas y lo más
+importante), **Puntos** (puntos de venta y rutas, con el detalle de cada uno), **Productos** y
+**Plata** (plata recibida, cómo pagaron y recaudos). Cada una se ve por día, 7 días o mes.
+
+Para dejarla como app: en iPhone, Safari → Compartir → *Agregar a inicio*; en Android,
+Chrome → menú → *Agregar a la pantalla principal*. Se actualiza sola cada 2 minutos y al
+volver a abrirla. No pide clave: úsala solo dentro de la red del negocio.
+
 ## Requisitos
 
 [Node.js](https://nodejs.org) 20 o superior (versión LTS).
