@@ -13,6 +13,8 @@ m.senddevols	= .f.
 m.senddocsdesde = 8
 m.incluirpos	= .f.	&&2026-12-11:AZ:.t. = manda tambien POS y externos (como el EXPORT)
 m.sendrecaudos	= .f.	&&2026-12-11:AZ:.t. = manda los recibos de caja (RC) a SendRecaudos
+m.fechadesde	= {}	&&2026-12-11:AZ:fecha inicial de documentos y recaudos; vacia = hoy menos senddocsdesde
+m.fechahasta	= {}	&&2026-12-11:AZ:fecha final; vacia = hoy
 && -----------------------
 oScheduler.SetupScript()
 oScheduler.OpenDataBase()
@@ -347,8 +349,8 @@ PROCEDURE senddocuments(clasedoc_)
 && Campos nuevos en el item: codigo, undmedida, linea, grupo, subgrupo, marca, costoart,
 && bodegamov (bodega como el EXPORT: del item o del encabezado segun el tipo) y bodeganom.
 oScheduler.log('ACCION : Enviando '+ICASE(clasedoc_='FV','facturas',clasedoc_='PE','Pedidos',clasedoc_='DV','Devoluciones'))
-m.cdesde = cafecha(DATE()-m.senddocsdesde)
-m.chasta = cafecha(DATE())
+m.cdesde = cafecha(IIF(TYPE('m.fechadesde') = 'D' AND !EMPTY(m.fechadesde), m.fechadesde, DATE()-m.senddocsdesde))	&&2026-12-11:AZ:fecha fija opcional
+m.chasta = cafecha(IIF(TYPE('m.fechahasta') = 'D' AND !EMPTY(m.fechahasta), m.fechahasta, DATE()))
 m.conpos = TYPE('m.incluirpos') = 'L' AND m.incluirpos
 STORE 0 TO i,x
 jsonbody = ''
@@ -621,8 +623,8 @@ PROCEDURE sendrecaudos()
 && formas de pago (document.fpago + itdoc3) y las lineas contables del recibo (itdocum), cada una
 && con su cuenta, la factura que paga (docrela/cuota) y si la cuenta es de caja, banco, cxc o anticipo.
 oScheduler.log('ACCION : Enviando recaudos')
-m.cdesde = cafecha(DATE()-m.senddocsdesde)
-m.chasta = cafecha(DATE())
+m.cdesde = cafecha(IIF(TYPE('m.fechadesde') = 'D' AND !EMPTY(m.fechadesde), m.fechadesde, DATE()-m.senddocsdesde))	&&2026-12-11:AZ:fecha fija opcional
+m.chasta = cafecha(IIF(TYPE('m.fechahasta') = 'D' AND !EMPTY(m.fechahasta), m.fechahasta, DATE()))
 STORE 0 TO i,x
 jsonbody = ''
 USE contab!tercero 		IN 0 ALIAS tercero ORDER TAG nit SHARED AGAIN
