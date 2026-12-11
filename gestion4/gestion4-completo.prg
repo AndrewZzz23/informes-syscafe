@@ -11,9 +11,9 @@ m.sendpedidos	= .f.
 m.sendfacturas	= .f.
 m.senddevols	= .f.
 m.senddocsdesde = 8
-m.incluirpos	= .f.	&&2026-12-11:AZ:.t. = manda tambien POS y externos (como el EXPORT)
-m.sendrecaudos	= .f.	&&2026-12-11:AZ:.t. = manda los recibos de caja (RC) a SendRecaudos
-m.fechahasta	= {}	&&2026-12-11:AZ:fecha final de documentos y recaudos; vacia = hoy. Desde = fechahasta - senddocsdesde
+m.incluirpos	= .f.	&&.t. = manda tambien POS y externos (como el EXPORT)
+m.sendrecaudos	= .f.	&&.t. = manda los recibos de caja (RC) a SendRecaudos
+m.fechahasta	= {}	&&fecha final de documentos y recaudos; vacia = hoy. Desde = fechahasta - senddocsdesde
 && -----------------------
 oScheduler.SetupScript()
 oScheduler.OpenDataBase()
@@ -50,7 +50,7 @@ IF m.senddevols
 	senddocuments('DV')
 ENDIF
 
-IF m.sendrecaudos		&&2026-12-11:AZ:recibos de caja
+IF m.sendrecaudos		&&recibos de caja
 	sendrecaudos()
 ENDIF
 
@@ -89,7 +89,7 @@ RETURN rpta = 200
 && -----------------------------
 FUNCTION fechalog(fecha_)
 && -----------------------------
-&& 2026-12-11:AZ:fecha legible para el log (AAAA-MM-DD)
+&&fecha legible para el log (AAAA-MM-DD)
 RETURN TRANSFORM(DTOS(fecha_),"@R 9999-99-99")
 
 
@@ -348,18 +348,18 @@ oScheduler.log(transf(x)+' clientes exportados')
 && ======================
 PROCEDURE senddocuments(clasedoc_)
 && ======================
-&& 2026-12-11:AZ:m.incluirpos=.t. toma los documentos como el EXPORT: todo documento del rango con
+&&m.incluirpos=.t. toma los documentos como el EXPORT: todo documento del rango con
 && lineas en la tabla de items de la clase (itfaven/itdevven/itped), incluidos POS y externos.
 && Campos nuevos en el documento: subcliente, listaprecio, plazo, afecta, motivodevol.
 && Campos nuevos en el cliente: zona, grupo.
 && Campos nuevos en el item: codigo, undmedida, linea, grupo, subgrupo, marca, costoart,
 && bodegamov (bodega como el EXPORT: del item o del encabezado segun el tipo) y bodeganom.
-m.fhasta  = IIF(TYPE('m.fechahasta') = 'D' AND !EMPTY(m.fechahasta), m.fechahasta, DATE())	&&2026-12-11:AZ:fecha final opcional; vacia = hoy
+m.fhasta  = IIF(TYPE('m.fechahasta') = 'D' AND !EMPTY(m.fechahasta), m.fechahasta, DATE())	&&fecha final opcional; vacia = hoy
 m.cdesde = cafecha(m.fhasta-m.senddocsdesde)
 m.chasta = cafecha(m.fhasta)
 m.conpos = TYPE('m.incluirpos') = 'L' AND m.incluirpos
 _nomclase = ICASE(clasedoc_='FV','facturas',clasedoc_='PE','pedidos',clasedoc_='DV','devoluciones')
-oScheduler.log('ACCION : Enviando '+_nomclase+' del '+fechalog(m.fhasta-m.senddocsdesde)+' al '+fechalog(m.fhasta)+IIF(m.conpos,' (incluye POS y externos)',''))
+oScheduler.log('ACCION : Enviando '+_nomclase+' '+fechalog(m.fhasta-m.senddocsdesde)+' a '+fechalog(m.fhasta))
 STORE 0 TO i,x
 jsonbody = ''
 USE contab!tercero 		IN 0 ALIAS tercero ORDER TAG nit SHARED AGAIN
@@ -406,7 +406,6 @@ INNER JOIN contab!tipodoc ON document.tipo = tipodoc.codigo ;
 WHERE document.ano+document.mes+STR(document.dia,2) BETWEEN m.cdesde AND m.chasta ;
 	AND (m.conpos OR (tipodoc.clasedoc = clasedoc_ AND !tipodoc.externo AND !document.exportado)) ;
 INTO CURSOR doc
-oScheduler.log(IIF(m.conpos,'Documentos en el rango: '+TRANSFORM(_tally)+' (se envian solo los que son '+_nomclase+')','Documentos encontrados: '+TRANSFORM(_tally)))
 
 SCAN
 	_hayitems = SEEK(doc.tipo+doc.numero,'items','tipnum')
@@ -619,19 +618,19 @@ usein('areas')
 usein('zonas')
 usein('gruposter')
 usein('causas')
-oScheduler.log('Enviados: '+TRANSFORM(x)+' '+_nomclase)
+oScheduler.log(TRANSFORM(x)+' documentos exportados')
 
 
 && ======================
 PROCEDURE sendrecaudos()
 && ======================
-&& 2026-12-11:AZ:Recibos de caja (clasedoc RC) a SendRecaudos. Encabezado como los documentos,
+&&Recibos de caja (clasedoc RC) a SendRecaudos. Encabezado como los documentos,
 && formas de pago (document.fpago + itdoc3) y las lineas contables del recibo (itdocum), cada una
 && con su cuenta, la factura que paga (docrela/cuota) y si la cuenta es de caja, banco, cxc o anticipo.
-m.fhasta  = IIF(TYPE('m.fechahasta') = 'D' AND !EMPTY(m.fechahasta), m.fechahasta, DATE())	&&2026-12-11:AZ:fecha final opcional; vacia = hoy
+m.fhasta  = IIF(TYPE('m.fechahasta') = 'D' AND !EMPTY(m.fechahasta), m.fechahasta, DATE())	&&fecha final opcional; vacia = hoy
 m.cdesde = cafecha(m.fhasta-m.senddocsdesde)
 m.chasta = cafecha(m.fhasta)
-oScheduler.log('ACCION : Enviando recaudos del '+fechalog(m.fhasta-m.senddocsdesde)+' al '+fechalog(m.fhasta))
+oScheduler.log('ACCION : Enviando recaudos '+fechalog(m.fhasta-m.senddocsdesde)+' a '+fechalog(m.fhasta))
 STORE 0 TO i,x
 jsonbody = ''
 USE contab!tercero 		IN 0 ALIAS tercero ORDER TAG nit SHARED AGAIN
@@ -656,7 +655,6 @@ INNER JOIN contab!tipodoc ON document.tipo = tipodoc.codigo ;
 WHERE document.ano+document.mes+STR(document.dia,2) BETWEEN m.cdesde AND m.chasta ;
 	AND tipodoc.clasedoc = 'RC' ;
 INTO CURSOR doc
-oScheduler.log('Recibos de caja encontrados: '+TRANSFORM(_tally))
 
 && lineas contables de esos recibos (igual que recaudos() del EXPORT)
 oScheduler.AbrirItDocum(m.cdesde,m.chasta)
@@ -798,7 +796,7 @@ usein('itdoc3')
 usein('anexo')
 usein('movrc')
 usein('ctasfp')
-oScheduler.log('Enviados: '+TRANSFORM(x)+' recaudos')
+oScheduler.log(TRANSFORM(x)+' recaudos exportados')
 
 
 *!*	&& ======================
