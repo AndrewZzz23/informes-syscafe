@@ -286,8 +286,6 @@ IF !enviar('PUT','SendDocument',@jsonbody,-1)
 	RETURN .f.
 ENDIF
 
-usein('document')
-usein('tipodoc')
 usein('tercero')
 usein('doc')
 usein('items')
@@ -473,8 +471,6 @@ IF !enviar('PUT','SendRecaudos',@jsonbody,-1)
 	RETURN .f.
 ENDIF
 
-usein('document')
-usein('tipodoc')
 usein('tercero')
 usein('doc')
 usein('itdoc3')
