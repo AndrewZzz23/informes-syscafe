@@ -115,6 +115,7 @@ async function recibir(req, res, url) {
   let resultado = { aceptados: 0, errores: [] };
   if (entidad === "senddocument") resultado = await receptor.recibirDocumentos(lote);
   else if (entidad === "sendarticulos") resultado = await receptor.recibirArticulos(lote);
+  else if (entidad === "sendrecaudos") resultado = await receptor.recibirRecaudos(lote);
   else resultado.ignorados = lote.length; // stock y clientes: no se usan en los informes
 
   const hora = new Date().toLocaleTimeString("es-CO");

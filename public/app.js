@@ -217,12 +217,19 @@ function pintarKpis(r, previo) {
       h("span", { class: "etiqueta" }, titulo),
       h("span", { class: "kpi-valor" }, valor),
       nodoDelta(actual, antes, subirEsBueno, etiqueta) ?? h("span", { class: "kpi-nota" }, nota));
+  const recibido = r.recaudos.total
+    ? `Contado ${compacto(r.ingresosVentas)} + recaudos ${compacto(r.recaudos.efectivo + r.recaudos.bancos)}`
+    : "Efectivo + bancos, menos lo devuelto";
   $("#kpis").replaceChildren(
-    kpi("Plata recibida", moneda(r.ingresos), "Efectivo + bancos, menos lo devuelto", r.ingresos, previo?.ingresos),
+    kpi("Plata recibida", moneda(r.ingresos), recibido, r.ingresos, previo?.ingresos),
     kpi("Vendido a crédito", moneda(r.credito), "Por cobrar", r.credito, previo?.credito),
     kpi("Facturas", entero.format(r.facturas), "Sin contar devoluciones", r.facturas, previo?.facturas),
     kpi("Ticket promedio", moneda(r.ticketPromedio), "Venta promedio por factura", r.ticketPromedio, previo?.ticketPromedio),
     kpi("Devoluciones", moneda(r.devoluciones), `${entero.format(r.documentosDevolucion)} documentos`, r.devoluciones, previo?.devoluciones, false),
+    // El margen solo se puede calcular sobre lo vendido que trae costo.
+    r.margen !== null && r.ventaNeta > 0
+      ? kpi("Margen aproximado", porcentaje(r.margen), `Sobre el ${porcentaje(r.ventasConCosto / r.ventaNeta)} de las ventas (las que tienen costo)`)
+      : null,
   );
 }
 
@@ -235,32 +242,61 @@ const COLOR_GRUPO = {
 };
 const ORDEN_GRUPOS = Object.keys(COLOR_GRUPO);
 
+// Barra partida en bloques con su leyenda. partes: [{ nombre, total, color, oscuro, tip: [], pie }]
+function barraSegmentada(cont, partes) {
+  const total = partes.reduce((a, x) => a + x.total, 0);
+  const barra = h("div", { class: "segmentos", role: "img", "aria-label": partes.map((x) => `${x.nombre} ${porcentaje(x.total / total)}`).join(", ") });
+  const leyenda = h("ul", { class: "leyenda-pagos" });
+  for (const x of partes) {
+    const parte = x.total / total;
+    const seg = h("div", { class: "segmento" + (x.oscuro ? " oscuro-texto" : ""), style: { flexGrow: String(parte), flexBasis: "0", background: x.color } });
+    // El porcentaje solo se escribe si cabe en el bloque.
+    requestAnimationFrame(() => { if (seg.clientWidth > 52) seg.textContent = porcentaje(parte); });
+    seg.addEventListener("pointermove", (e) => mostrarTip(e, moneda(x.total), [`${x.nombre} · ${porcentaje(parte)}`, ...x.tip]));
+    seg.addEventListener("pointerleave", ocultarTip);
+    barra.append(seg);
+    leyenda.append(h("li", {},
+      h("span", { class: "muestra", style: { background: x.color } }),
+      h("span", {}, x.nombre),
+      h("span", { class: "monto" }, moneda(x.total)),
+      h("span", { class: "pie" }, [porcentaje(parte), x.pie].filter(Boolean).join(" · "))));
+  }
+  cont.append(barra, leyenda);
+}
+
 function pintarPagos(informe) {
   const cont = $("#pagos");
   cont.replaceChildren();
   const grupos = ORDEN_GRUPOS.map((g) => informe.porGrupoPago.find((x) => x.grupo === g)).filter((g) => g && g.total > 0);
-  const total = grupos.reduce((a, g) => a + g.total, 0);
-  if (!total) { cont.append(h("p", { class: "vacio" }, "Sin pagos en este rango.")); return; }
-  const formas = informe.porFormaPago;
-  const barra = h("div", { class: "segmentos", role: "img", "aria-label": grupos.map((g) => `${g.grupo} ${porcentaje(g.total / total)}`).join(", ") });
-  const leyenda = h("ul", { class: "leyenda-pagos" });
-  for (const g of grupos) {
-    const [color, textoOscuro] = COLOR_GRUPO[g.grupo];
-    const parte = g.total / total;
-    const seg = h("div", { class: "segmento" + (textoOscuro ? " oscuro-texto" : ""), style: { flexGrow: String(parte), flexBasis: "0", background: color } });
-    // El porcentaje solo se escribe si cabe en el bloque.
-    requestAnimationFrame(() => { if (seg.clientWidth > 52) seg.textContent = porcentaje(parte); });
-    const principales = formas.filter((f) => f.grupo === g.grupo).slice(0, 3).map((f) => `${f.nombre} ${compacto(f.total)}`);
-    seg.addEventListener("pointermove", (e) => mostrarTip(e, moneda(g.total), [`${g.grupo} · ${porcentaje(parte)}`, `${entero.format(g.facturas)} facturas`, ...principales]));
-    seg.addEventListener("pointerleave", ocultarTip);
-    barra.append(seg);
-    leyenda.append(h("li", {},
-      h("span", { class: "muestra", style: { background: color } }),
-      h("span", {}, g.grupo),
-      h("span", { class: "monto" }, moneda(g.total)),
-      h("span", { class: "pie" }, `${porcentaje(parte)} · ${principales.join(" · ")}`)));
+  if (!grupos.length) { cont.append(h("p", { class: "vacio" }, "Sin pagos en este rango.")); return; }
+  barraSegmentada(cont, grupos.map((g) => {
+    const principales = informe.porFormaPago.filter((f) => f.grupo === g.grupo).slice(0, 3).map((f) => `${f.nombre} ${compacto(f.total)}`);
+    const [color, oscuro] = COLOR_GRUPO[g.grupo];
+    return { nombre: g.grupo, total: g.total, color, oscuro, tip: [`${entero.format(g.facturas)} facturas`, ...principales], pie: principales.join(" · ") };
+  }));
+}
+
+function pintarRecaudos(informe) {
+  const cont = $("#recaudos");
+  cont.replaceChildren();
+  const r = informe.resumen.recaudos;
+  if (!r.total) {
+    cont.append(h("p", { class: "vacio" }, estado.api && !estado.api.recaudos
+      ? "Gestion4 todavía no manda recaudos (en el scheduler: m.sendrecaudos = .t.)."
+      : "Sin recaudos en este rango."));
+    return;
   }
-  cont.append(barra, leyenda);
+  const medios = [["efectivo", r.efectivo], ["bancos", r.bancos], ["otros medios", r.otrosMedios]].filter(([, v]) => v);
+  cont.append(h("p", { class: "resumen-recaudos" },
+    h("strong", {}, moneda(r.total)),
+    ` en ${entero.format(r.documentos)} ${r.documentos === 1 ? "recibo" : "recibos"} · `,
+    medios.map(([n, v]) => `${n} ${compacto(v)}`).join(" · ")));
+  const formas = informe.porFormaRecaudo.slice(0, 3).map((f) => `${f.nombre} ${compacto(f.total)}`);
+  barraSegmentada(cont, [
+    { nombre: "Abonos a cartera", total: r.cartera, color: "var(--serie-1)", tip: ["Pagos de facturas a crédito"] },
+    { nombre: "Anticipos", total: r.anticipo, color: "var(--serie-4)", oscuro: true, tip: ["Plata recibida antes de facturar"] },
+    { nombre: "Otros conceptos", total: r.otros, color: "var(--neutro-dato)", oscuro: true, tip: [] },
+  ].filter((x) => x.total > 0).map((x) => ({ ...x, tip: [...x.tip, ...formas] })));
 }
 
 function pintarGraficos(informe) {
@@ -330,17 +366,32 @@ function pintarClaves(informe, { dias, semana }) {
   if (v && informe.porVendedor.length > 1) item(h("strong", {}, v.nombre), ` es quien más vende: ${porcentaje(v.total / r.totalFacturado)} del total.`);
   const a = informe.articulos[0];
   if (a) item("El producto que más vende es ", h("strong", {}, a.nombre), ` (${compacto(a.total)}).`);
+  const punto = informe.porPunto[0];
+  if (punto && informe.porPunto.length > 1) item("El punto que más vende es ", h("strong", {}, punto.nombre), ` (${porcentaje(punto.total / r.totalFacturado)} del total).`);
   if (r.devoluciones > 0) item(`Las devoluciones son el ${porcentaje(r.devoluciones / (r.totalFacturado + r.devoluciones))} de lo facturado.`);
+  if (r.recaudos.cartera > 0) item("Entraron ", h("strong", {}, compacto(r.recaudos.cartera)), " por abonos a cartera.");
 }
+
+const conMargen = (texto, f) => (f.margen === null || f.margen === undefined ? texto : `${texto} · margen ${porcentaje(f.margen)}`);
+// Tarjetas que se ocultan cuando no dicen nada con los datos que hay.
+const OCULTAR = {
+  porLinea: (filas) => filas.every((f) => f.nombre === "(sin línea)"),
+  porGrupoArt: (filas) => filas.every((f) => f.nombre === "(sin grupo)"),
+  porRuta: (filas) => !filas.length,
+  porMotivo: (filas) => !filas.length,
+};
 
 const RANKINGS = {
   porVendedor: { titulo: "Vendedores", detalle: (f) => `${entero.format(f.facturas)} fact.`, columnas: [["nombre", "Vendedor"], ["facturas", "Facturas"], ["total", "Total"]] },
-  articulos: { titulo: "Productos que más se venden", detalle: (f) => `${decimal.format(f.cantidad)} und.`, columnas: [["referencia", "Ref."], ["nombre", "Artículo"], ["cantidad", "Cantidad"], ["total", "Total"]] },
+  articulos: { titulo: "Productos que más se venden", detalle: (f) => conMargen(`${decimal.format(f.cantidad)} und.`, f), columnas: [["referencia", "Ref."], ["nombre", "Artículo"], ["cantidad", "Cantidad"], ["total", "Total"], ["margen", "Margen aprox."]] },
   clientes: { titulo: "Clientes que más compran", detalle: (f) => `${entero.format(f.facturas)} fact.`, columnas: [["nombre", "Cliente"], ["nit", "NIT/CC"], ["facturas", "Facturas"], ["total", "Total"]] },
   porTipo: { titulo: "Por tipo de documento", nombre: (f) => f.tipo, detalle: (f) => (f.total < 0 && !f.facturas ? "devoluciones" : `${entero.format(f.facturas)} fact.`), columnas: [["tipo", "Tipo"], ["facturas", "Facturas"], ["total", "Total"]] },
-  porBodega: { titulo: "Por punto / bodega", detalle: (f) => `${entero.format(f.facturas)} fact.`, columnas: [["codigo", "Código"], ["nombre", "Bodega"], ["facturas", "Facturas"], ["total", "Total"]] },
+  porPunto: { titulo: "Puntos de venta", detalle: (f) => `${entero.format(f.facturas)} fact.`, columnas: [["codigo", "Código"], ["nombre", "Punto"], ["facturas", "Facturas"], ["total", "Total"]] },
+  porRuta: { titulo: "Rutas", detalle: (f) => `${entero.format(f.facturas)} fact.`, columnas: [["codigo", "Código"], ["nombre", "Ruta"], ["facturas", "Facturas"], ["total", "Total"]] },
+  porGrupoArt: { titulo: "Por grupo de producto", detalle: (f) => conMargen(`${decimal.format(f.cantidad)} und.`, f), columnas: [["nombre", "Grupo"], ["cantidad", "Cantidad"], ["total", "Total"], ["margen", "Margen aprox."]] },
+  porMotivo: { titulo: "Motivos de devolución", detalle: (f) => `${decimal.format(Math.abs(f.cantidad))} und.`, columnas: [["nombre", "Motivo"], ["cantidad", "Cantidad"], ["total", "Total"]] },
   porFormaPago: { titulo: "Por forma de pago", nombre: (f) => `${f.nombre}`, detalle: (f) => f.grupo, columnas: [["codigo", "Código"], ["nombre", "Forma de pago"], ["grupo", "Grupo"], ["facturas", "Facturas"], ["total", "Total"]] },
-  porLinea: { titulo: "Por línea de producto", detalle: (f) => `${decimal.format(f.cantidad)} und.`, columnas: [["nombre", "Línea"], ["cantidad", "Cantidad"], ["total", "Total"]] },
+  porLinea: { titulo: "Por línea de producto", detalle: (f) => conMargen(`${decimal.format(f.cantidad)} und.`, f), columnas: [["nombre", "Línea"], ["cantidad", "Cantidad"], ["total", "Total"], ["margen", "Margen aprox."]] },
 };
 const expandidos = new Set();
 
@@ -386,7 +437,12 @@ function pintarArchivos() {
     h("td", {}, a.nombre), h("td", {}, (tipos[a.tipo] ?? a.tipo) + (a.error ? ` — ${a.error}` : "")),
     h("td", { class: "num" }, a.tipo === "desconocido" ? "" : entero.format(a.filas)),
     h("td", {}, a.modificado ? new Date(a.modificado).toLocaleString("es-CO") : "")));
-  if (estado.api) filas.unshift(h("tr", {}, h("td", {}, "Gestion4 (API)"), h("td", {}, "Documentos recibidos"), h("td", { class: "num" }, entero.format(estado.api.documentos)), h("td", {}, estado.api.ultimaRecepcion ? new Date(estado.api.ultimaRecepcion).toLocaleString("es-CO") : "—")));
+  if (estado.api) {
+    const cuando = estado.api.ultimaRecepcion ? new Date(estado.api.ultimaRecepcion).toLocaleString("es-CO") : "—";
+    filas.unshift(
+      h("tr", {}, h("td", {}, "Gestion4 (API)"), h("td", {}, "Facturas y devoluciones"), h("td", { class: "num" }, entero.format(estado.api.documentos)), h("td", {}, cuando)),
+      h("tr", {}, h("td", {}, "Gestion4 (API)"), h("td", {}, "Recibos de caja"), h("td", { class: "num" }, entero.format(estado.api.recaudos ?? 0)), h("td", {}, cuando)));
+  }
   $("#tabla-archivos").replaceChildren(
     h("thead", {}, h("tr", {}, h("th", {}, "Origen"), h("th", {}, "Tipo"), h("th", { class: "num" }, "Registros"), h("th", {}, "Actualizado"))),
     h("tbody", {}, filas));
@@ -456,12 +512,12 @@ async function consultar() {
     pintarHero(informe.resumen, prevRes);
     pintarKpis(informe.resumen, prevRes);
     pintarPagos(informe);
+    pintarRecaudos(informe);
     const serie = pintarGraficos(informe);
     pintarClaves(informe, serie);
     for (const sec of document.querySelectorAll("[data-ranking]")) {
       const filas = informe[sec.dataset.ranking] ?? [];
-      // Sin líneas de producto (solo llegan por CSV o SendArticulos) la tarjeta no dice nada.
-      sec.hidden = sec.dataset.ranking === "porLinea" && filas.every((f) => f.nombre === "(sin línea)");
+      sec.hidden = OCULTAR[sec.dataset.ranking]?.(filas) ?? false;
       if (!sec.hidden) pintarRanking(sec, sec.dataset.ranking, filas);
     }
     pintarFacturas(facturas);

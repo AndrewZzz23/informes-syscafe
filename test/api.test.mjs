@@ -95,3 +95,52 @@ test("el descuento global de la factura se reparte en los ítems", async () => {
   assert.equal(res.resumen.efectivo, 176795);
   assert.equal(res.porTipo[0].tipo, "FEA");
 });
+
+test("campos nuevos del PRG: bodega real con nombre, línea, grupo, costo, motivo y recaudos", async () => {
+  const { dir, receptor, almacen } = await preparar();
+  const item = (extra) => ({ referencia: "A", servicio: null, detalle: "PAN", cant: 2, vrtotal: 1000, vriva: 0, vrico: 0, bodega: "", ...extra });
+  await receptor.recibirDocumentos([
+    doc("FV", "FV5", "1", "10:00", [{ codigo: "001", valor: 1000 }], [], {
+      items: [item({ bodegamov: "005", bodeganom: "PUNTO SALADO", linea: "PRODUCTO TERMINADO", grupo: "PANADERIA", costoart: 300 })],
+    }),
+    doc("FV", "FV9", "1", "11:00", [{ codigo: "006", valor: 1000 }], [], {
+      items: [item({ bodegamov: "IB1", bodeganom: "RUTA IBAGUE 1", linea: "PRODUCTO TERMINADO", grupo: "PANADERIA", costoart: 0 })],
+    }),
+    doc("DV", "DZ1", "1", "12:00", [{ codigo: "001", valor: 500 }], [], {
+      motivodevol: "PRODUCTO VENCIDO",
+      items: [item({ cant: 1, vrtotal: 500, bodegamov: "005", bodeganom: "PUNTO SALADO", linea: "PRODUCTO TERMINADO", grupo: "PANADERIA", costoart: 300 })],
+    }),
+  ]);
+  const r = await receptor.recibirRecaudos([{
+    clasedoc: "RC", tipo: "RC1", numero: "7", fecha: "2026-09-08", hora: "15:00", anulado: false, vrtotal: 800,
+    cliente: { nit: "9", nom1: "TIENDA" }, vendedor: null, fpagos: [{ codigo: "020", valor: 800 }],
+    lineas: [
+      { codpuc: "130505", credito: 600, debito: 0, docrela: "FV90000000001", escxc: true },
+      { codpuc: "280505", credito: 200, debito: 0, esanticipo: true },
+      { codpuc: "112005", credito: 0, debito: 800, esbanco: true },
+    ],
+  }]);
+  assert.equal(r.aceptados, 1);
+  assert.ok(fs.existsSync(path.join(dir, "api", "recaudos-2026-09-08.json")));
+  await almacen.actualizar();
+  const inf = calcularInforme(almacen, {});
+  assert.deepEqual(inf.porPunto.map((b) => [b.codigo, b.nombre, b.total]), [["005", "PUNTO SALADO", 500]]);
+  assert.deepEqual(inf.porRuta.map((b) => b.codigo), ["IB1"]);
+  assert.equal(inf.porLinea[0].nombre, "PRODUCTO TERMINADO");
+  assert.equal(inf.porGrupoArt[0].nombre, "PANADERIA");
+  assert.deepEqual(inf.porMotivo.map((m) => [m.nombre, m.total]), [["PRODUCTO VENCIDO", -500]]);
+  // Margen solo sobre lo que trae costo: ventas 1000 - 500 con costo 600 - 300.
+  assert.equal(inf.resumen.ventasConCosto, 500);
+  assert.equal(inf.resumen.costo, 300);
+  assert.equal(inf.resumen.margen, 0.4);
+  // Recaudo: 800 por banco, 600 a cartera y 200 de anticipo; suma a la plata recibida.
+  assert.deepEqual([inf.resumen.recaudos.total, inf.resumen.recaudos.bancos, inf.resumen.recaudos.cartera, inf.resumen.recaudos.anticipo], [800, 800, 600, 200]);
+  assert.equal(inf.resumen.ingresosVentas, 1000 - 500);
+  assert.equal(inf.resumen.ingresos, 500 + 800);
+  // Con filtro de punto los recaudos no aplican (no tienen bodega).
+  assert.equal(calcularInforme(almacen, { bodega: "005" }).resumen.recaudos.total, 0);
+  // Se recargan desde disco.
+  const otro = new Receptor(dir);
+  await otro.cargar();
+  assert.equal(otro.recaudos.size, 1);
+});

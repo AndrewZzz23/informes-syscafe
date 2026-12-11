@@ -127,6 +127,8 @@ main.cargando { opacity: .55; }
 .segmento { border-radius: 4px; display: flex; align-items: center; padding: 0 8px; color: #fff; font-size: 12px; font-weight: 600; min-width: 0; overflow: visible; white-space: nowrap; cursor: default; }
 .segmento.oscuro-texto { color: #0b0b0b; }
 .segmento:hover { filter: brightness(1.08); }
+.resumen-recaudos { margin: 0 0 12px; color: var(--texto-2); }
+.resumen-recaudos strong { color: var(--texto); font-size: 20px; font-weight: 650; }
 .leyenda-pagos { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 16px; list-style: none; margin: 0; padding: 0; }
 .leyenda-pagos li { display: grid; grid-template-columns: 12px 1fr auto; gap: 4px 8px; align-items: baseline; }
 .muestra { width: 12px; height: 12px; border-radius: 3px; transform: translateY(1px); }
